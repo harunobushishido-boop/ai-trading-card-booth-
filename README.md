@@ -1,0 +1,121 @@
+# AIトレーディングカード制作ブース
+
+文化祭の出し物向け Web アプリです。司会者 **MCルミナ** と3つの質問に答えて会話すると、AIがキャラクター設定とイラストを生成し、750×1050px の高精細トレーディングカードが完成します。
+
+制作ブース端末で作ったカードは、外部モニター端末（別PC / キャスト画面）の **「LEGENDARY CARD GALLERY（ホログラムショーケース）」** にリアルタイムで追加されます。
+
+## 機能
+
+- MCルミナとの1問ずつ進む会話フロー（クイック選択チップ＋「おまかせ」ボタン付き）
+- レアリティ自動査定 ★1（N）〜 ★5（LR）：キーワード評価＋ランダム抽選
+- レアリティ連動のカード枠・輝き・Web Audio API シンセ効果音・展示台座カラー
+- マウス／タッチで傾く 3D チルト＋ホログラム反射演出
+- カード画像保存（750×1050px Canvas 合成 PNG）
+- 展示モニター用ショーケースモード `?mode=kaiten`（3秒ポーリング＋BroadcastChannel で即時同期、「NEW LEGEND ARRIVED!」演出、クリックで拡大撮影、展示リセット）
+- APIキーはサーバー側のみで保持。未設定でも内蔵イラスト生成フォールバックで動作
+
+## 生成フロー
+
+1. 来場者が MCルミナの3つの質問に回答します。
+2. サーバーが Gemini テキストモデルへ回答を送り、キャラクター設定（名前・必殺技・プロフィール・バッジ）に加えて、**英語の画像生成プロンプト**（「こんなイラストを作って」という指示文）を返信させます。テキストモデルは `gemini-3.8-flash` → `gemini-3.5-flash` → `gemini-3.5-flash-lite` → `gemini-flash-latest` の順にフォールバックします（2026-11-13 実測で `gemini-2.5-flash` は新規ユーザー向け提供終了のため。先頭は環境変数 `GEMINI_TEXT_MODEL` で変更可能）。
+3. サーバーはそのプロンプトをそのまま **Cloudflare Workers AI**（画像生成API）へ送信し、返ってきた画像をカードに合成します。
+4. Gemini が使えない場合は回答から組み立てたテンプレートプロンプトを送り、Cloudflare も使えない場合は Gemini 画像生成 → フロント内蔵イラストの順にフォールバックします。生成に使ったプロンプトと出所（`imagePromptSource`: `gemini` / `template`）は `/api/generate-card` のレスポンスに含まれます。
+
+## 技術構成
+
+| 役割 | 使用技術 |
+|---|---|
+| サーバー | Node.js 20+ / Express |
+| テキスト生成（名前・必殺技・プロフィール等） | Gemini `gemini-2.5-flash` |
+| 画像生成（優先） | Cloudflare Workers AI（FLUX.1 schnell 等） |
+| 画像生成（代替） | Gemini `gemini-2.5-flash-image` |
+| 画像生成（最終フォールバック） | フロントエンド内蔵 Canvas イラスト生成 |
+| カード保存 | ファイルベース：`/tmp/cards.json` ＋ 生成画像は `/tmp/card-images/` に保存（最大50枚） |
+| フロントエンド | Tailwind CSS + Vanilla JS + HTML5 Canvas（単一HTML。Tailwind は事前コンパイルして HTML 内に埋め込み済みのため、CDN 読み込み不要でファイル単体プレビューでもレイアウトが崩れません） |
+
+## ローカルで動かす
+
+```bash
+npm install
+npm start
+# http://localhost:3000        … 制作ブース
+# http://localhost:3000/?mode=kaiten  … 展示モニター
+```
+
+## Render へのデプロイ手順
+
+1. このプロジェクトを GitHub リポジトリに push します。
+2. [Render Dashboard](https://dashboard.render.com/) で **New → Web Service** を選び、GitHub リポジトリを連携します。
+3. 設定は以下にします。
+   - **Runtime**: Node
+   - **Build Command**: `npm install`
+   - **Start Command**: `npm start`
+   - **Instance Type**: Free でも動作します（スリープ復帰に少し時間がかかります）
+4. **Environment** タブで環境変数を設定します（下記参照）。
+5. **Deploy** を押すと、`https://<your-service>.onrender.com` で公開されます。
+6. 文化祭当日は下記の2画面を開きます。
+   - 制作ブース端末：`https://<your-service>.onrender.com/`
+   - 外部モニター端末：`https://<your-service>.onrender.com/?mode=kaiten`（HDMI / Chromecast / AirPlay で投影）
+
+> Render の無料プランではファイルシステムは再デプロイ／再起動で消えることがあります。本アプリはカード保存に `/tmp/cards.json` を使うため、再起動時は初期サンプル3枚から再開します。当日の運用では再デプロイしないようにしてください。
+
+## 環境変数
+
+### `GEMINI_API_KEY`（テキスト生成に使用・推奨）
+
+1. [Google AI Studio](https://aistudio.google.com/apikey) で API キーを発行します。
+2. Render Dashboard → 対象サービス → **Environment** → **Add Environment Variable**
+   - Key: `GEMINI_API_KEY`
+   - Value: 発行したキー
+3. 保存すると自動で再デプロイされます。フロントエンドには一切露出せず、サーバー側でのみ読み込まれます。
+
+未設定でもサーバーは起動し、`hasApiKey: false` を返してフォールバック生成（定型の名前・必殺技プール＋内蔵イラスト）で動作します。
+
+なお、無料枠のキーでは Gemini の画像生成はクォータ上限0のため使えません（2026-11-13 実測で 429）。画像生成は Cloudflare Workers AI を使ってください。Gemini はテキスト生成（設定＋画像プロンプト作成）専任です。
+
+### Cloudflare Workers AI（画像生成のメイン・推奨）
+
+画像生成は Cloudflare Workers AI を最優先で使います（未設定の場合のみ Gemini 画像生成 → 内蔵イラストの順にフォールバック）。設定すると画面右上のバッジが「Cloudflare AI 画像生成 稼働中」になります。
+
+| Key | Value |
+|---|---|
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare ダッシュボード右サイドバーの Account ID |
+| `CLOUDFLARE_API_TOKEN` | Workers AI の実行権限を持つ API トークン |
+| `CLOUDFLARE_AI_MODEL` | 任意。既定は `@cf/black-forest-labs/flux-1-schnell` |
+
+トークン作成：Cloudflare Dashboard → **My Profile → API Tokens → Create Token** で「Workers AI」権限を含むトークンを発行してください。
+
+Cloudflare も Gemini 画像も使えない場合は、フロントエンド内蔵の Canvas イラスト生成に自動で切り替わります（キーワードから図形とグラデーションでキャラクターを描画します）。
+
+### Filebase（学校利用向け・完成カードの保存先）
+
+学校ではスマホもダウンロードも使えないため、完成したカードは Filebase のバケットへ自動保存します（イラスト画像と、カード全体の750×1050 PNG）。保存先URLは署名付きURL（7日間有効）としてカード情報に付き、Filebaseコンソールからも確認できます。
+
+1. [Filebaseコンソール](https://console.filebase.com/buckets) でバケットを作成します（例：`festival-cards`）。
+2. Filebase の Access Keys 画面でアクセスキーとシークレットキーを発行します。
+3. Render の Environment に以下を設定します。
+
+| Key | Value |
+|---|---|
+| `FILEBASE_ACCESS_KEY` | 発行したアクセスキー |
+| `FILEBASE_SECRET_KEY` | 発行したシークレットキー |
+| `FILEBASE_BUCKET` | 作成したバケット名 |
+| `FILEBASE_ENDPOINT` | 任意。既定は `https://s3.filebase.com` |
+
+設定すると `/api/status` の `storage` が `filebase` になり、カード完成時に自動でアップロードされます。未設定の場合は従来どおりサーバーの `/tmp` にのみ保存されます。
+
+## API 一覧
+
+| メソッドとパス | 説明 |
+|---|---|
+| `GET /api/health` | `{ ok, hasApiKey, hasCloudflare }` を返す |
+| `POST /api/generate-card` | `{ role, features, styleAndBg }` を受け取り、カード設定 JSON とイラスト（Base64 データURL、取得できない場合は `null`）を返す |
+| `GET /api/cards` | 歴代カード一覧（初回はサンプル3枚） |
+| `POST /api/cards` | 完成カードを追加保存（最大50枚、古いものから削除）。画像がデータURLの場合は `/tmp/card-images/` にファイル保存 |
+| `POST /api/cards/reset` | `{ withSamples: true }` でサンプル3枚に戻す、`false` で全消去 |
+
+## 運用メモ
+
+- 来場者の入力に不適切な言葉が含まれた場合、フロントエンド側で楽しく平和な表現へ自動アレンジしてから生成します。
+- 展示モニターの「展示リセット」は全端末に即時反映されます（ポーリング＋BroadcastChannel）。
+- カード拡大モーダルでスマホ撮影しやすい大きさに表示できます。
