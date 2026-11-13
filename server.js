@@ -90,6 +90,7 @@ function sampleCards() {
       role: '猫の魔法使い',
       features: '星柄のマントと大きな帽子',
       styleAndBg: '日本のアニメ風で夜の森',
+      sample: true,
       image: sampleImage('🐱', '#312e81', '#7c3aed', 'SAMPLE'),
       createdAt: now - 3000,
     },
@@ -103,6 +104,7 @@ function sampleCards() {
       role: 'サイボーグの侍',
       features: '光る刀と桜のエンブレム',
       styleAndBg: 'サイバーパンク風でネオン都市',
+      sample: true,
       image: sampleImage('🤖', '#0f172a', '#0369a1', 'SAMPLE'),
       createdAt: now - 2000,
     },
@@ -116,6 +118,7 @@ function sampleCards() {
       role: '伝説のドラゴン',
       features: '蒼い鱗と水晶の角',
       styleAndBg: 'ファンタジー絵画風で雲の上の宮殿',
+      sample: true,
       image: sampleImage('🐉', '#7f1d1d', '#b45309', 'SAMPLE'),
       createdAt: now - 1000,
     },
@@ -253,6 +256,7 @@ async function geminiTextConfig(role, features, styleAndBg, rarityHint) {
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: { temperature: 0.9, responseMimeType: 'application/json' },
           }),
+          signal: AbortSignal.timeout(20000),
         }
       );
       if (!res.ok) throw new Error(`gemini text status ${res.status}`);
@@ -282,6 +286,7 @@ async function geminiImage(imagePrompt) {
             contents: [{ parts: [{ text: imagePrompt }] }],
             generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '4:3' } },
           }),
+          signal: AbortSignal.timeout(45000),
         }
       );
       if (!res.ok) throw new Error(`gemini image status ${res.status}`);
@@ -535,6 +540,61 @@ async function filebaseEnsureBucket(endpoint = fbActiveEndpoint) {
   bucketEnsuredEndpoints.add(endpoint); // その他の状態では通常PUT側のエラーに任せる
 }
 
+/** Filebaseのオブジェクトを削除する (署名付きDELETE)。404は削除済みとして成功扱い */
+async function filebaseDeleteObject(key) {
+  if (!HAS_FILEBASE) return false;
+  const endpointsToTry = [fbActiveEndpoint, ...FB_ENDPOINTS.filter((e) => e !== fbActiveEndpoint)];
+  let lastErr = null;
+  for (const endpoint of endpointsToTry) {
+    try {
+      const host = new URL(endpoint).host;
+      const payloadHash = crypto.createHash('sha256').update(Buffer.alloc(0)).digest('hex');
+      const { dateStamp, amzDate } = fbDateParts();
+      const canonicalUri = `/${FB_BUCKET}/${key.split('/').map(encodeURIComponent).join('/')}`;
+      const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+      const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+      const canonicalRequest = ['DELETE', canonicalUri, '', canonicalHeaders, signedHeaders, payloadHash].join('\n');
+      const scope = `${dateStamp}/${FB_REGION}/s3/aws4_request`;
+      const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope,
+        crypto.createHash('sha256').update(canonicalRequest, 'utf8').digest('hex')].join('\n');
+      const signature = crypto.createHmac('sha256', fbSigningKey(dateStamp)).update(stringToSign, 'utf8').digest('hex');
+      const authorization = `AWS4-HMAC-SHA256 Credential=${FB_ACCESS_KEY}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+      const res = await fetch(`${endpoint}${canonicalUri}`, {
+        method: 'DELETE',
+        headers: { 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate, Authorization: authorization },
+        signal: AbortSignal.timeout(15000),
+      });
+      if (res.ok || res.status === 404) {
+        fbActiveEndpoint = endpoint;
+        return true;
+      }
+      lastErr = new Error(`delete status ${res.status}`);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (lastErr) logAdmin('filebase-delete-error', `${key}: ${lastErr.message}`);
+  return false;
+}
+
+/** カード一覧に紐づくFilebaseオブジェクトをまとめて削除する */
+async function deleteFilebaseObjectsForCards(list) {
+  let deleted = 0;
+  let attempted = 0;
+  for (const card of list) {
+    const keys = [card.filebaseCardKey, card.filebaseArtKey].filter(Boolean);
+    if (keys.length === 0 && (card.filebaseCardUrl || card.filebaseArtUrl)) {
+      keys.push(`cards/${card.id}-card.png`);
+    }
+    for (const key of keys) {
+      attempted += 1;
+      if (await filebaseDeleteObject(key)) deleted += 1;
+    }
+  }
+  if (attempted > 0) logAdmin('filebase-delete', `${deleted}/${attempted} 件削除`);
+  return { deleted, attempted };
+}
+
 function dataUrlToBuffer(dataUrl) {
   const match = typeof dataUrl === 'string' && dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/);
   if (!match) return null;
@@ -670,6 +730,7 @@ app.post('/api/cards', async (req, res) => {
     specialMove: String(body.specialMove || '').slice(0, 40),
     profile: String(body.profile || '').slice(0, 80),
     badge: String(body.badge || 'STAR').slice(0, 12),
+    sample: Boolean(body.sample),
     role: String(body.role || '').slice(0, 120),
     features: String(body.features || '').slice(0, 200),
     styleAndBg: String(body.styleAndBg || '').slice(0, 200),
@@ -748,6 +809,7 @@ app.post('/api/suggest', async (req, res) => {
               contents: [{ parts: [{ text: prompt }] }],
               generationConfig: { temperature: 1.0, responseMimeType: 'application/json' },
             }),
+            signal: AbortSignal.timeout(15000),
           }
         );
         if (!r.ok) throw new Error(`status ${r.status}`);
@@ -783,6 +845,7 @@ async function geminiPing() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ parts: [{ text: '接続テストです。「接続OK」とだけ返してください。' }] }] }),
+          signal: AbortSignal.timeout(12000),
         }
       );
       if (!r.ok) throw new Error(`status ${r.status}`);
@@ -856,11 +919,28 @@ app.post('/api/admin/test', async (req, res) => {
   res.json({ ok: true, results });
 });
 
-app.post('/api/cards/reset', (req, res) => {
+app.post('/api/cards/reset', async (req, res) => {
   const withSamples = Boolean(req.body && req.body.withSamples);
+  // リセット時はFilebase上のカード画像も一緒に消す (ウェブサイトから消せるように)
+  const fbResult = HAS_FILEBASE ? await deleteFilebaseObjectsForCards(cards) : { deleted: 0, attempted: 0 };
   cards = withSamples ? sampleCards() : [];
   saveCards(cards);
-  res.json({ cards });
+  res.json({ cards, filebaseDeleted: fbResult.deleted, filebaseAttempted: fbResult.attempted });
+});
+
+/** Filebaseの保存データだけを全削除する (展示カード自体は残し、保存URLを外す) */
+app.post('/api/cards/purge-filebase', async (req, res) => {
+  if (!HAS_FILEBASE) return res.json({ ok: true, deleted: 0, attempted: 0, note: 'filebase not configured' });
+  const result = await deleteFilebaseObjectsForCards(cards);
+  for (const card of cards) {
+    delete card.filebaseCardKey;
+    delete card.filebaseCardUrl;
+    delete card.filebaseArtKey;
+    delete card.filebaseArtUrl;
+    delete card.filebaseError;
+  }
+  saveCards(cards);
+  res.json({ ok: true, deleted: result.deleted, attempted: result.attempted, cards });
 });
 
 app.get('*', (req, res) => {

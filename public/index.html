@@ -183,6 +183,7 @@
             <span class="hidden sm:inline-block px-2 py-0.5 text-[10px] font-bold rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40">
               文化祭特別ブース
             </span>
+            <span id="admin-mode-badge" class="hidden px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/25 text-amber-200 border border-amber-400/50">管理者モード中：サンプル作成</span>
           </div>
           <p class="text-[11px] text-slate-400 truncate hidden md:block">世界に1枚だけのオリジナルAIトレーディングカードを作ろう！</p>
         </div>
@@ -209,6 +210,13 @@
             <line x1="23" y1="9" x2="17" y2="15"></line>
             <line x1="17" y1="9" x2="23" y2="15"></line>
           </svg>
+        </button>
+
+        <!-- 設定ボタン (スタッフ用) -->
+        <button id="btn-open-settings" type="button" title="設定（スタッフ用）"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-500/50 transition active:scale-95">
+          <span>⚙️</span>
+          <span>設定</span>
         </button>
 
         <!-- 外部展示モニター起動ボタン -->
@@ -481,7 +489,7 @@
 
       <!-- 1列横スクロール・カードトラック -->
       <div id="showcase-viewport" class="w-full h-full flex items-center overflow-hidden py-4">
-        <div id="showcase-track" class="showcase-track items-center gap-8 md:gap-12 px-8">
+        <div id="showcase-track" class="showcase-track items-center">
           <!-- JSでカード＋ネオン発光台座＋ナンバープレートを動的生成 -->
         </div>
       </div>
@@ -577,6 +585,25 @@
 
   <!-- 3. トースト通知バー -->
 
+  <!-- 2.5 設定モーダル (スタッフ用) -->
+  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-md w-full shadow-2xl">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-display font-black text-base text-white tracking-wider">⚙️ 設定（スタッフ用）</h2>
+        <button id="btn-settings-close" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-600 transition">✕ 閉じる</button>
+      </div>
+      <p class="text-xs font-bold text-amber-200 mb-1.5">サンプルカードの作成</p>
+      <p class="text-[11px] text-slate-400 mb-2">本番前にスタッフが作るカードは、管理者モードで作成すると「サンプル」として登録され、展示モニターでも「サンプル」と表示されます。</p>
+      <button id="btn-admin-mode-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-md transition active:scale-95">管理者モードで続行</button>
+      <p id="settings-admin-state" class="text-[11px] text-slate-400 mt-1.5">現在：通常モード</p>
+      <div class="border-t border-slate-700 my-4"></div>
+      <p class="text-xs font-bold text-red-300 mb-1.5">データの削除</p>
+      <p class="text-[11px] text-slate-400 mb-2">Filebaseに保存されたカード画像データを全て削除します（展示中のカード表示は残ります）。展示のリセットを行うと、Filebaseのデータも一緒に消えます。</p>
+      <button id="btn-purge-filebase" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95">Filebaseのデータを全て消す</button>
+      <button id="btn-purge-filebase-confirm" type="button" class="hidden w-full py-2.5 rounded-xl font-bold text-sm bg-red-600 hover:bg-red-500 text-white shadow-md transition active:scale-95">本当に削除する（取り消せません）</button>
+    </div>
+  </div>
+
   <!-- 3. 管理画面モーダル (画面操作からは開けない。接続確認はサーバーの /api/admin/* で実施) -->
   <div id="admin-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-lg w-full shadow-2xl" style="max-height:90vh; overflow-y:auto;">
@@ -623,6 +650,7 @@
         hasApiKey: false,
         serverAvailable: false,
         soundEnabled: true,
+        adminMode: false, // 設定画面でスタッフが有効化するとサンプル作成モード
         step: 1, // 1: キャラ, 2: 特徴, 3: 画風・背景, 4: 生成中, 5: 完成
         answers: {
           role: '',
@@ -1832,12 +1860,31 @@
         let generatedMeta = null;
 
         // 1. サーバー経由で Gemini API 呼び出しを試行
+        //    応答が無いまま固まらないよう最大100秒で打ち切り、その場合は内蔵生成で必ず完成させる
         if (state.serverAvailable) {
+          const statusEl = document.getElementById('forging-status-text');
+          const startedAt = Date.now();
+          const waitMessages = [
+            'AIがイラストと必殺技を錬成中！',
+            '画像AIが絵を描いているよ…',
+            'Geminiが必殺技を考え中…',
+            '混み合ってるみたい。もう少し待ってね！',
+            'あと少し！仕上げに入っているよ…'
+          ];
+          const waitTimer = setInterval(() => {
+            if (!statusEl) return;
+            const sec = Math.floor((Date.now() - startedAt) / 1000);
+            const idx = Math.min(waitMessages.length - 1, Math.floor(sec / 12));
+            statusEl.textContent = `${waitMessages[idx]}（${sec}秒）`;
+          }, 1000);
+          const controller = new AbortController();
+          const abortTimer = setTimeout(() => controller.abort(), 100000);
           try {
             const res = await fetch('/api/generate-card', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ role, features, styleAndBg })
+              body: JSON.stringify({ role, features, styleAndBg }),
+              signal: controller.signal
             });
             if (res.ok) {
               const data = await res.json();
@@ -1847,6 +1894,10 @@
             }
           } catch (err) {
             console.warn('Gemini API呼び出しフォールバック:', err.message);
+            if (statusEl) statusEl.textContent = '時間がかかったので内蔵イラストで仕上げるね！';
+          } finally {
+            clearInterval(waitTimer);
+            clearTimeout(abortTimer);
           }
         }
 
@@ -1872,6 +1923,7 @@
           features,
           styleAndBg,
           imageDataUrl: generatedMeta.imageDataUrl || null,
+          sample: state.adminMode === true,
           createdAt: Date.now()
         };
 
@@ -2197,12 +2249,10 @@
 
         track.innerHTML = '';
 
-        // シームレスな無限横スクロールのため2周分（枚数が少ない場合は4周分）並べる
-        const repeatCount = cards.length <= 2 ? 4 : 2;
-        const durationSec = Math.max(18, cards.length * repeatCount * 5.5);
-        track.style.setProperty('--marquee-duration', `${durationSec}s`);
-
-        for (let r = 0; r < repeatCount; r++) {
+        // 1セット分のDOM (カード + 台座) を作る
+        const buildSet = async () => {
+          const set = document.createElement('div');
+          set.className = 'flex items-center gap-8 md:gap-12 pr-8 md:pr-12 shrink-0';
           for (const card of cards) {
             const rarity = Math.min(5, Math.max(1, Number(card.rarity) || 3));
             const rTheme = RARITY_CONFIG[rarity] || RARITY_CONFIG[3];
@@ -2239,8 +2289,9 @@
                   ${rTheme.code} // ${rTheme.stars}
                 </span>
               </div>
-              <div class="text-xs md:text-sm font-bold text-white truncate max-w-full mt-1">
-                ${escapeHtml(card.name)}
+              <div class="text-xs md:text-sm font-bold text-white truncate max-w-full mt-1 flex items-center justify-center gap-1.5">
+                ${card.sample ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-400 text-slate-950 shrink-0">サンプル</span>' : ''}
+                <span class="truncate">${escapeHtml(card.name)}</span>
               </div>
             `;
 
@@ -2252,9 +2303,28 @@
               openPhotoModal(card);
             });
 
-            track.appendChild(itemEl);
+            set.appendChild(itemEl);
             await renderCardToCanvas(canvas, card);
           }
+          return set;
+        };
+
+        if (cards.length === 1) {
+          // カードが1枚だけのときは動かさず、中央に静止表示する
+          track.style.animation = 'none';
+          track.style.width = '100%';
+          track.style.justifyContent = 'center';
+          track.appendChild(await buildSet());
+        } else {
+          // 同じセットを2つ並べる。-50%地点がちょうど1セット分と一致するので
+          // 途中でカクッと戻らず、ずっと滑らかに回り続ける
+          track.style.animation = '';
+          track.style.width = '';
+          track.style.justifyContent = '';
+          const durationSec = Math.max(18, cards.length * 6);
+          track.style.setProperty('--marquee-duration', `${durationSec}s`);
+          track.appendChild(await buildSet());
+          track.appendChild(await buildSet());
         }
       }
 
@@ -2365,6 +2435,65 @@
         // 初回セッション開始
         startNewBoothSession();
       }
+
+      // ===================================================================
+      // 設定モーダル (スタッフ用): 管理者モード切替とFilebaseデータ削除
+      // ===================================================================
+      function updateAdminModeUI() {
+        const badge = document.getElementById('admin-mode-badge');
+        if (badge) badge.classList.toggle('hidden', !state.adminMode);
+        const stateEl = document.getElementById('settings-admin-state');
+        if (stateEl) stateEl.textContent = state.adminMode
+          ? '現在：管理者モード（作ったカードは「サンプル」として登録されます）'
+          : '現在：通常モード';
+        const toggle = document.getElementById('btn-admin-mode-toggle');
+        if (toggle) toggle.textContent = state.adminMode ? '管理者モードを終了する' : '管理者モードで続行';
+      }
+
+      (function bindSettings() {
+        const openBtn = document.getElementById('btn-open-settings');
+        const modal = document.getElementById('settings-modal');
+        if (openBtn && modal) openBtn.addEventListener('click', () => {
+          playSound('pop');
+          modal.classList.remove('hidden');
+          updateAdminModeUI();
+        });
+        const closeBtn = document.getElementById('btn-settings-close');
+        if (closeBtn && modal) closeBtn.addEventListener('click', () => modal.classList.add('hidden'));
+        const toggle = document.getElementById('btn-admin-mode-toggle');
+        if (toggle) toggle.addEventListener('click', () => {
+          state.adminMode = !state.adminMode;
+          playSound(state.adminMode ? 'success' : 'pop');
+          updateAdminModeUI();
+          showToast(state.adminMode ? '管理者モードを開始しました。この間に作ったカードは「サンプル」になります' : '管理者モードを終了しました', state.adminMode ? 'success' : 'info');
+        });
+        const purge = document.getElementById('btn-purge-filebase');
+        const purgeConfirm = document.getElementById('btn-purge-filebase-confirm');
+        if (purge && purgeConfirm) {
+          purge.addEventListener('click', () => {
+            purge.classList.add('hidden');
+            purgeConfirm.classList.remove('hidden');
+          });
+          purgeConfirm.addEventListener('click', async () => {
+            purgeConfirm.disabled = true;
+            try {
+              const res = await fetch('/api/cards/purge-filebase', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: '{}'
+              });
+              const data = await res.json().catch(() => ({}));
+              showToast(`Filebaseのデータを削除しました（${data.deleted || 0}/${data.attempted || 0}件）`, 'success');
+            } catch (err) {
+              showToast('Filebaseの削除に失敗しました。サーバー接続を確認してください', 'error');
+            } finally {
+              purgeConfirm.disabled = false;
+              purgeConfirm.classList.add('hidden');
+              purge.classList.remove('hidden');
+            }
+          });
+        }
+      })();
 
       // ===================================================================
       // 13. 管理画面モーダル用ロジック (開く導線は廃止済み。サーバー側 /api/admin/* は存続)
