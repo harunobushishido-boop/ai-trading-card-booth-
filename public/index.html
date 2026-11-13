@@ -112,7 +112,7 @@
         transform: translateX(0);
       }
       100% {
-        transform: translateX(-50%);
+        transform: translateX(var(--loop-shift, -50%));
       }
     }
 
@@ -489,7 +489,7 @@
 
       <!-- 1列横スクロール・カードトラック -->
       <div id="showcase-viewport" class="w-full h-full flex items-center overflow-hidden py-4">
-        <div id="showcase-track" class="showcase-track items-center">
+        <div id="showcase-track" class="showcase-track items-center gap-8 md:gap-12 px-8">
           <!-- JSでカード＋ネオン発光台座＋ナンバープレートを動的生成 -->
         </div>
       </div>
@@ -2225,11 +2225,18 @@
         viewportEl.classList.remove('hidden');
 
         track.innerHTML = '';
+        track.style.animation = '';
+        track.style.width = '';
+        track.style.justifyContent = '';
 
-        // 1セット分のDOM (カード + 台座) を作る
-        const buildSet = async () => {
-          const set = document.createElement('div');
-          set.className = 'flex items-center gap-8 md:gap-12 pr-8 md:pr-12 shrink-0';
+        // 全カードをそのまま繰り返し並べる (少ないときは4周、多いときは2周)。
+        // 最後のカードの後ろに最初のカードが続く並びにして、1周したら
+        // つなぎ目なく最初に戻る無限ループにする。
+        const repeatCount = cards.length <= 2 ? 4 : 2;
+        const durationSec = Math.max(18, cards.length * repeatCount * 5.5);
+        track.style.setProperty('--marquee-duration', `${durationSec}s`);
+
+        for (let r = 0; r < repeatCount; r++) {
           for (const card of cards) {
             const rarity = Math.min(5, Math.max(1, Number(card.rarity) || 3));
             const rTheme = RARITY_CONFIG[rarity] || RARITY_CONFIG[3];
@@ -2280,28 +2287,18 @@
               openPhotoModal(card);
             });
 
-            set.appendChild(itemEl);
+            track.appendChild(itemEl);
             await renderCardToCanvas(canvas, card);
           }
-          return set;
-        };
+        }
 
-        if (cards.length === 1) {
-          // カードが1枚だけのときは動かさず、中央に静止表示する
-          track.style.animation = 'none';
-          track.style.width = '100%';
-          track.style.justifyContent = 'center';
-          track.appendChild(await buildSet());
-        } else {
-          // 同じセットを2つ並べる。-50%地点がちょうど1セット分と一致するので
-          // 途中でカクッと戻らず、ずっと滑らかに回り続ける
-          track.style.animation = '';
-          track.style.width = '';
-          track.style.justifyContent = '';
-          const durationSec = Math.max(18, cards.length * 6);
-          track.style.setProperty('--marquee-duration', `${durationSec}s`);
-          track.appendChild(await buildSet());
-          track.appendChild(await buildSet());
+        // ループの移動量を「1周分の実測幅」にぴったり合わせる。
+        // 余白や間隔の分だけズレてカクッと戻るのを防ぐため、固定の-50%ではなく実測値を使う。
+        if (track.children.length > cards.length) {
+          const first = track.children[0];
+          const nextSetFirst = track.children[cards.length];
+          const shift = nextSetFirst.offsetLeft - first.offsetLeft;
+          if (shift > 0) track.style.setProperty('--loop-shift', `-${shift}px`);
         }
       }
 
