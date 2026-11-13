@@ -61,6 +61,15 @@ const MAX_CARDS = 50;
 app.use(express.json({ limit: '20mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
+// PWAアイコン (icons.js にBase64で埋め込んだPNGを返す)
+const PWA_ICONS = require('./icons');
+app.get('/icons/icon-192.png', (req, res) => {
+  res.type('png').set('Cache-Control', 'public, max-age=86400').send(Buffer.from(PWA_ICONS.icon192, 'base64'));
+});
+app.get('/icons/icon-512.png', (req, res) => {
+  res.type('png').set('Cache-Control', 'public, max-age=86400').send(Buffer.from(PWA_ICONS.icon512, 'base64'));
+});
+
 /* ---------------------------------- サンプル ---------------------------------- */
 
 function sampleImage(emoji, from, to, label) {
