@@ -34,6 +34,12 @@ const CF_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || '';
 const CF_API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || '';
 const CF_AI_MODEL = process.env.CLOUDFLARE_AI_MODEL || '@cf/black-forest-labs/flux-1-schnell';
 const CF_API_BASE = process.env.CLOUDFLARE_API_BASE || 'https://api.cloudflare.com';
+// Pollinations: キー不要の画像生成API (制限時の切替先)。無料登録トークンがあれば制限が緩みロゴも消える
+const POLLINATIONS_BASE = process.env.POLLINATIONS_API_BASE || 'https://image.pollinations.ai';
+const POLLINATIONS_TOKEN = process.env.POLLINATIONS_TOKEN || '';
+// 画像生成APIの試行順 (環境変数 IMAGE_PROVIDER_ORDER で変更可: cloudflare / pollinations / gemini)
+const IMAGE_PROVIDER_ORDER = (process.env.IMAGE_PROVIDER_ORDER || 'cloudflare,pollinations,gemini')
+  .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 // Filebase (S3互換ストレージ)。学校利用向け: スマホ撮影・ダウンロードの代わりに
 // 完成カードをバケットへ自動保存する。キーはRenderの環境変数でのみ設定する。
@@ -351,6 +357,69 @@ async function cloudflareImage(imagePrompt) {
   return `data:image/png;base64,${buf.toString('base64')}`;
 }
 
+/**
+ * Pollinations で画像生成する (キー不要)。URLにプロンプトを入れるGET方式。
+ * 匿名利用はレート制限があり、画像右下に小さなロゴが入ることがある。
+ */
+async function pollinationsImage(imagePrompt) {
+  const seed = Math.floor(Math.random() * 1000000);
+  const params = new URLSearchParams({ width: '1024', height: '768', seed: String(seed), model: 'flux', nologo: 'true' });
+  if (POLLINATIONS_TOKEN) params.set('token', POLLINATIONS_TOKEN);
+  const url = `${POLLINATIONS_BASE}/prompt/${encodeURIComponent(imagePrompt)}?${params.toString()}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 60000);
+  let res;
+  try {
+    res = await fetch(url, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) throw new Error(`pollinations status ${res.status}`);
+  const contentType = (res.headers.get('content-type') || 'image/jpeg').split(';')[0];
+  if (!contentType.startsWith('image/')) throw new Error(`pollinations unexpected content-type ${contentType}`);
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length < 5000) throw new Error('pollinations image too small');
+  return `data:${contentType};base64,${buf.toString('base64')}`;
+}
+
+/**
+ * 画像生成APIを IMAGE_PROVIDER_ORDER の順に試し、最初に成功したものを返す。
+ * 制限 (429等) や障害で1つがダメでも、次のAPIへ自動で切り替わる。
+ * 戻り値: { image, provider, errors: { cloudflare, pollinations, gemini } }
+ */
+async function generateImageWithFallbacks(imagePrompt) {
+  const errors = { cloudflare: '', pollinations: '', gemini: '' };
+  for (const provider of IMAGE_PROVIDER_ORDER) {
+    try {
+      if (provider === 'cloudflare') {
+        if (!CF_ACCOUNT_ID || !CF_API_TOKEN) { errors.cloudflare = 'Cloudflare未設定'; continue; }
+        const image = await cloudflareImage(imagePrompt);
+        if (image) return { image, provider: 'cloudflare-workers-ai', errors };
+        errors.cloudflare = 'Cloudflareが画像を返しませんでした';
+      } else if (provider === 'pollinations') {
+        const image = await pollinationsImage(imagePrompt);
+        if (image) return { image, provider: 'pollinations', errors };
+        errors.pollinations = 'Pollinationsが画像を返しませんでした';
+      } else if (provider === 'gemini') {
+        if (!GEMINI_API_KEY) { errors.gemini = 'Gemini未設定'; continue; }
+        const image = await geminiImage(imagePrompt);
+        if (image) return { image, provider: 'gemini-image', errors };
+        errors.gemini = 'Geminiが画像を返しませんでした';
+      }
+    } catch (err) {
+      if (provider === 'cloudflare') errors.cloudflare = err.message;
+      else if (provider === 'pollinations') errors.pollinations = err.message;
+      else if (provider === 'gemini') errors.gemini = err.message;
+      console.error(`image provider ${provider} error:`, err.message);
+    }
+  }
+  return { image: null, provider: 'none', errors };
+}
+
+function imageErrorsDetail(errors) {
+  return `Cloudflare: ${errors.cloudflare || '未実行'} / Pollinations: ${errors.pollinations || '未実行'} / Gemini画像: ${errors.gemini || '未実行'}`;
+}
+
 /* ------------------------------ Filebase (S3互換) ------------------------------ */
 
 function fbHmac(key, data) {
@@ -625,7 +694,8 @@ app.get('/api/status', (req, res) => {
     ok: true,
     hasApiKey: Boolean(GEMINI_API_KEY),
     hasCloudflare: Boolean(CF_ACCOUNT_ID && CF_API_TOKEN),
-    imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : GEMINI_API_KEY ? 'gemini-image' : 'fallback-canvas',
+    imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : 'pollinations',
+    imageProviders: IMAGE_PROVIDER_ORDER,
     hasFilebase: HAS_FILEBASE,
     storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
     cardCount: cards.length,
@@ -684,33 +754,12 @@ app.post('/api/generate-card', async (req, res) => {
       `Vibrant, cheerful, family-friendly, full body, centered, 4:3 composition.`;
   console.log(`[generate] image prompt via ${aiImagePrompt ? 'gemini' : 'template'} -> ${imagePrompt.slice(0, 120)}...`);
 
-  let image = null;
-  let imageProvider = 'none';
-  let cfError = CF_ACCOUNT_ID && CF_API_TOKEN ? '' : 'Cloudflare未設定';
-  let geminiImageError = '';
-  if (CF_ACCOUNT_ID && CF_API_TOKEN) {
-    try {
-      image = await cloudflareImage(imagePrompt);
-      if (image) imageProvider = 'cloudflare-workers-ai';
-      else cfError = 'Cloudflareが画像を返しませんでした';
-    } catch (err) {
-      cfError = err.message;
-      console.error('cloudflare image error:', err.message);
-    }
-  }
-  if (!image && GEMINI_API_KEY) {
-    try {
-      image = await geminiImage(imagePrompt);
-      if (image) imageProvider = 'gemini-image';
-      else geminiImageError = 'Geminiが画像を返しませんでした';
-    } catch (err) {
-      geminiImageError = err.message;
-      console.error('gemini image error:', err.message);
-    }
-  }
+  // 画像生成APIを順に試す。制限や障害でダメなら次のAPIへ自動切替する。
+  const { image, provider: imageProvider, errors: imageErrors } = await generateImageWithFallbacks(imagePrompt);
+
   // 画像が作れなかったらカードは作らず、エラーコードを返す (E102: 画像生成の失敗)
   if (!image) {
-    const detail = `Cloudflare: ${cfError || '不明'} / Gemini画像: ${geminiImageError || '未実行'}`;
+    const detail = imageErrorsDetail(imageErrors);
     logAdmin('error', `generate-failed code=E102 detail=${detail}`);
     return res.status(502).json({
       ok: false,
@@ -754,32 +803,9 @@ app.post('/api/regenerate-image', async (req, res) => {
   if (!prompt) {
     return res.status(400).json({ ok: false, errorCode: 'E104', error: '画像プロンプトがありません' });
   }
-  let image = null;
-  let imageProvider = 'none';
-  let cfError = CF_ACCOUNT_ID && CF_API_TOKEN ? '' : 'Cloudflare未設定';
-  let geminiImageError = '';
-  if (CF_ACCOUNT_ID && CF_API_TOKEN) {
-    try {
-      image = await cloudflareImage(prompt);
-      if (image) imageProvider = 'cloudflare-workers-ai';
-      else cfError = 'Cloudflareが画像を返しませんでした';
-    } catch (err) {
-      cfError = err.message;
-      console.error('cloudflare image error (regen):', err.message);
-    }
-  }
-  if (!image && GEMINI_API_KEY) {
-    try {
-      image = await geminiImage(prompt);
-      if (image) imageProvider = 'gemini-image';
-      else geminiImageError = 'Geminiが画像を返しませんでした';
-    } catch (err) {
-      geminiImageError = err.message;
-      console.error('gemini image error (regen):', err.message);
-    }
-  }
+  const { image, provider: imageProvider, errors: imageErrors } = await generateImageWithFallbacks(prompt);
   if (!image) {
-    const detail = `Cloudflare: ${cfError || '不明'} / Gemini画像: ${geminiImageError || '未実行'}`;
+    const detail = imageErrorsDetail(imageErrors);
     logAdmin('error', `regen-failed code=E102 detail=${detail}`);
     return res.status(502).json({ ok: false, errorCode: 'E102', error: '画像生成に失敗しました', detail });
   }
@@ -955,7 +981,9 @@ app.get('/api/admin/status', (req, res) => {
     filebaseEndpoint: fbActiveEndpoint,
     filebaseEndpoints: FB_ENDPOINTS,
     storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
-    imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : GEMINI_API_KEY ? 'gemini-image' : 'fallback-canvas',
+    imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : 'pollinations',
+    imageProviders: IMAGE_PROVIDER_ORDER,
+    hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
     cardCount: cards.length,
     cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl).length,
     log: adminLog,
@@ -984,6 +1012,18 @@ app.post('/api/admin/test', async (req, res) => {
       results.cloudflare = { ok: false, reason: 'CLOUDFLARE env vars not set' };
     }
     logAdmin('admin-test-cloudflare', JSON.stringify(results.cloudflare).slice(0, 200));
+  }
+  if (target === 'pollinations' || target === 'all') {
+    const started = Date.now();
+    try {
+      const img = await pollinationsImage('a tiny cute yellow star character, simple flat illustration, white background');
+      results.pollinations = img
+        ? { ok: true, latencyMs: Date.now() - started, imageBytes: Math.floor((img.length * 3) / 4) }
+        : { ok: false, reason: 'empty image response' };
+    } catch (err) {
+      results.pollinations = { ok: false, reason: err.message };
+    }
+    logAdmin('admin-test-pollinations', JSON.stringify(results.pollinations).slice(0, 200));
   }
   if (target === 'filebase' || target === 'all') {
     if (HAS_FILEBASE) {

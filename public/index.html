@@ -2586,7 +2586,7 @@
               const line = (label, v) => v
                 ? `${label}: ${v.ok ? 'OK' : 'NG'}${v.model ? ` (${v.model})` : ''}${typeof v.latencyMs === 'number' ? ` ${v.latencyMs}ms` : ''}${v.ok ? '' : ` — ${v.reason || ''}`}`
                 : `${label}: 未実行`;
-              testOut.textContent = [line('Gemini', r.gemini), line('Cloudflare（画像生成）', r.cloudflare), line('Filebase', r.filebase)].join('\n');
+              testOut.textContent = [line('Gemini', r.gemini), line('Cloudflare（画像生成）', r.cloudflare), line('Pollinations（予備の画像生成）', r.pollinations), line('Filebase', r.filebase)].join('\n');
             } catch (err) {
               testOut.textContent = `テスト失敗: ${err.message}（サーバーに接続できていません）`;
             } finally {

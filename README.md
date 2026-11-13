@@ -69,13 +69,15 @@ npm start
    - Value: 発行したキー
 3. 保存すると自動で再デプロイされます。フロントエンドには一切露出せず、サーバー側でのみ読み込まれます。
 
-未設定でもサーバーは起動し、`hasApiKey: false` を返してフォールバック生成（定型の名前・必殺技プール＋内蔵イラスト）で動作します。
+未設定でもサーバーは起動しますが、カード生成はエラーコード E101 で止まります（簡易カードは作りません）。
 
 なお、無料枠のキーでは Gemini の画像生成はクォータ上限0のため使えません（2026-11-13 実測で 429）。画像生成は Cloudflare Workers AI を使ってください。Gemini はテキスト生成（設定＋画像プロンプト作成）専任です。
 
 ### Cloudflare Workers AI（画像生成のメイン・推奨）
 
-画像生成は Cloudflare Workers AI を最優先で使います（未設定の場合のみ Gemini 画像生成 → 内蔵イラストの順にフォールバック）。設定すると画面右上のバッジが「Cloudflare AI 画像生成 稼働中」になります。
+画像生成は複数のAPIを順に試し、制限や障害で1つがダメでも次のAPIへ自動で切り替わります。既定の順番は **Cloudflare Workers AI → Pollinations → Gemini画像** で、全て失敗したときだけエラーコード E102 で止まります。Cloudflare を設定すると画面右上のバッジが「Cloudflare AI 画像生成 稼働中」になります。
+
+Cloudflare の無料枠は 10,000ニューロン/日（FLUX.1 schnell で約230枚/日）で、毎日UTC 0時（日本時間 朝9時）にリセットされます。
 
 | Key | Value |
 |---|---|
@@ -85,7 +87,14 @@ npm start
 
 トークン作成：Cloudflare Dashboard → **My Profile → API Tokens → Create Token** で「Workers AI」権限を含むトークンを発行してください。
 
-Cloudflare も Gemini 画像も使えない場合は、フロントエンド内蔵の Canvas イラスト生成に自動で切り替わります（キーワードから図形とグラデーションでキャラクターを描画します）。
+### Pollinations（画像生成の予備・キー不要）
+
+Cloudflare が制限や障害で使えないときの切替先です。キー不要でそのまま動きます（匿名利用はレート制限があり、画像の右下に小さなロゴが入ることがあります）。auth.pollinations.ai で無料登録してトークンを設定すると制限が緩み、ロゴも消えます。
+
+| Key | Value |
+|---|---|
+| `POLLINATIONS_TOKEN` | 任意。Pollinations の無料登録トークン |
+| `IMAGE_PROVIDER_ORDER` | 任意。画像APIの試行順（カンマ区切り。例：`pollinations,cloudflare,gemini`）。既定は `cloudflare,pollinations,gemini` |
 
 ### Filebase（学校利用向け・完成カードの保存先）
 
