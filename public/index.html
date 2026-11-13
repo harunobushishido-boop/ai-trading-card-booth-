@@ -1860,31 +1860,12 @@
         let generatedMeta = null;
 
         // 1. サーバー経由で Gemini API 呼び出しを試行
-        //    応答が無いまま固まらないよう最大100秒で打ち切り、その場合は内蔵生成で必ず完成させる
         if (state.serverAvailable) {
-          const statusEl = document.getElementById('forging-status-text');
-          const startedAt = Date.now();
-          const waitMessages = [
-            'AIがイラストと必殺技を錬成中！',
-            '画像AIが絵を描いているよ…',
-            'Geminiが必殺技を考え中…',
-            '混み合ってるみたい。もう少し待ってね！',
-            'あと少し！仕上げに入っているよ…'
-          ];
-          const waitTimer = setInterval(() => {
-            if (!statusEl) return;
-            const sec = Math.floor((Date.now() - startedAt) / 1000);
-            const idx = Math.min(waitMessages.length - 1, Math.floor(sec / 12));
-            statusEl.textContent = `${waitMessages[idx]}（${sec}秒）`;
-          }, 1000);
-          const controller = new AbortController();
-          const abortTimer = setTimeout(() => controller.abort(), 100000);
           try {
             const res = await fetch('/api/generate-card', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ role, features, styleAndBg }),
-              signal: controller.signal
+              body: JSON.stringify({ role, features, styleAndBg })
             });
             if (res.ok) {
               const data = await res.json();
@@ -1894,10 +1875,6 @@
             }
           } catch (err) {
             console.warn('Gemini API呼び出しフォールバック:', err.message);
-            if (statusEl) statusEl.textContent = '時間がかかったので内蔵イラストで仕上げるね！';
-          } finally {
-            clearInterval(waitTimer);
-            clearTimeout(abortTimer);
           }
         }
 

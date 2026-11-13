@@ -256,7 +256,6 @@ async function geminiTextConfig(role, features, styleAndBg, rarityHint) {
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: { temperature: 0.9, responseMimeType: 'application/json' },
           }),
-          signal: AbortSignal.timeout(20000),
         }
       );
       if (!res.ok) throw new Error(`gemini text status ${res.status}`);
@@ -286,7 +285,6 @@ async function geminiImage(imagePrompt) {
             contents: [{ parts: [{ text: imagePrompt }] }],
             generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '4:3' } },
           }),
-          signal: AbortSignal.timeout(45000),
         }
       );
       if (!res.ok) throw new Error(`gemini image status ${res.status}`);
@@ -809,7 +807,6 @@ app.post('/api/suggest', async (req, res) => {
               contents: [{ parts: [{ text: prompt }] }],
               generationConfig: { temperature: 1.0, responseMimeType: 'application/json' },
             }),
-            signal: AbortSignal.timeout(15000),
           }
         );
         if (!r.ok) throw new Error(`status ${r.status}`);
@@ -845,7 +842,6 @@ async function geminiPing() {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ parts: [{ text: '接続テストです。「接続OK」とだけ返してください。' }] }] }),
-          signal: AbortSignal.timeout(12000),
         }
       );
       if (!r.ok) throw new Error(`status ${r.status}`);
