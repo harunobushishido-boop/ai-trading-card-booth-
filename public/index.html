@@ -424,6 +424,11 @@
             <span>🔍 大きく表示</span>
           </button>
 
+          <button id="btn-regen-image" type="button" disabled
+            class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-violet-500/25 transition active:scale-95 flex items-center gap-1.5">
+            <span>🖼️ 画像を再生成</span>
+          </button>
+
           <button id="btn-download-card" type="button" disabled
             class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 disabled:opacity-40 disabled:pointer-events-none text-slate-950 shadow-lg shadow-cyan-500/25 transition active:scale-95 flex items-center gap-1.5">
             <span>☁️ ストレージに保存</span>
@@ -1741,6 +1746,7 @@
 
         document.getElementById('btn-zoom-photo').disabled = true;
         document.getElementById('btn-download-card').disabled = true;
+        document.getElementById('btn-regen-image').disabled = true;
 
         appendChatMessage(
           'mc',
@@ -1903,6 +1909,7 @@
 
         const { role, features, styleAndBg } = state.answers;
         let generatedMeta = null;
+        let generatedPrompt = '';
         let genError = null;
 
         // サーバー経由で生成する。失敗したら簡易カードでごまかさず、エラーコードを出して止める。
@@ -1923,6 +1930,7 @@
             genError = { code: 'E102', message: '画像生成に失敗しました', detail: '画像データが返ってきませんでした' };
           } else {
             generatedMeta = data.cardData;
+            generatedPrompt = data.imagePrompt || '';
           }
         } catch (err) {
           genError = { code: 'E103', message: 'サーバーに接続できませんでした', detail: err.message };
@@ -1947,6 +1955,7 @@
           features,
           styleAndBg,
           imageDataUrl: generatedMeta.imageDataUrl || null,
+          imagePrompt: generatedPrompt,
           sample: state.adminMode === true,
           createdAt: Date.now()
         };
@@ -1969,6 +1978,7 @@
         document.getElementById('stage-completed').classList.remove('hidden');
         document.getElementById('btn-zoom-photo').disabled = false;
         document.getElementById('btn-download-card').disabled = false;
+        document.getElementById('btn-regen-image').disabled = false;
 
         playSound('fanfare', cardObj.rarity);
         launchConfetti(cardObj.rarity);
@@ -2173,6 +2183,7 @@
         if (isInitial) {
           state.showcaseCards = fetchedCards;
           state.knownCardIds = new Set(fetchedCards.map((c) => c.id));
+          state.knownCardSigs = new Map(fetchedCards.map((c) => [c.id, `${(c.imageDataUrl || '').length}:${(c.imageDataUrl || '').slice(-24)}`]));
           await renderShowcaseTrack();
           return;
         }
@@ -2180,15 +2191,20 @@
         // 新着カード検出
         const brandNewCards = fetchedCards.filter((c) => !state.knownCardIds.has(c.id));
         const hasCountChanged = fetchedCards.length !== state.showcaseCards.length;
+        // 画像だけ差し替わったカード (再生成) も検出する
+        const sigOf = (c) => `${(c.imageDataUrl || '').length}:${(c.imageDataUrl || '').slice(-24)}`;
+        const prevSigs = state.knownCardSigs || new Map();
+        const hasImageChanged = fetchedCards.some((c) => prevSigs.has(c.id) && prevSigs.get(c.id) !== sigOf(c));
 
         state.showcaseCards = fetchedCards;
         state.knownCardIds = new Set(fetchedCards.map((c) => c.id));
+        state.knownCardSigs = new Map(fetchedCards.map((c) => [c.id, sigOf(c)]));
 
         if (brandNewCards.length > 0) {
           // 最新カード到着の特別演出を実行
           await triggerNewArrivalCutIn(brandNewCards[0]);
           await renderShowcaseTrack();
-        } else if (hasCountChanged) {
+        } else if (hasCountChanged || hasImageChanged) {
           await renderShowcaseTrack();
         }
       }
@@ -2462,6 +2478,45 @@
         });
 
         // 大きく表示ボタン
+        // 画像を再生成ボタン: カード設定はそのまま、イラストだけ作り直す
+        document.getElementById('btn-regen-image').addEventListener('click', async () => {
+          const card = state.currentCard;
+          if (!card) return;
+          const btn = document.getElementById('btn-regen-image');
+          const originalLabel = btn.innerHTML;
+          btn.disabled = true;
+          btn.innerHTML = '<span>⏳ 画像を生成中…</span>';
+          playSound('forge');
+          try {
+            const prompt = card.imagePrompt
+              || `Trading card character illustration, no text, no letters, no numbers, no frame, no border, pure illustration only. Character: ${card.role || card.name}. Features: ${card.features || ''}. Style and background: ${card.styleAndBg || ''}. Vibrant, cheerful, family-friendly, full body, centered, 4:3 composition.`;
+            const res = await fetch('/api/regenerate-image', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ prompt })
+            });
+            const data = await res.json().catch(() => null);
+            if (!res.ok || !data || !data.ok || !data.imageDataUrl) {
+              const code = (data && data.errorCode) || 'E102';
+              showToast(`画像の再生成に失敗しました（${code}）${data && data.detail ? ': ' + data.detail : ''}`, 'error');
+              return;
+            }
+            card.imageDataUrl = data.imageDataUrl;
+            const mainCanvas = document.getElementById('main-card-canvas');
+            await renderCardToCanvas(mainCanvas, card);
+            // サーバー側のカードも同じidで更新し、展示モニターとFilebaseにも新しい絵を反映する
+            await saveCardToSharedStore(card);
+            saveCardPngToStorage(card, mainCanvas);
+            playSound('pop');
+            showToast('イラストを作り直しました！', 'success');
+          } catch (err) {
+            showToast(`画像の再生成に失敗しました（E103）: ${err.message}`, 'error');
+          } finally {
+            btn.disabled = false;
+            btn.innerHTML = originalLabel;
+          }
+        });
+
         document.getElementById('btn-zoom-photo').addEventListener('click', () => {
           playSound('pop');
           openPhotoModal(state.currentCard);

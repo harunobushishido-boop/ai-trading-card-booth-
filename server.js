@@ -736,6 +736,48 @@ app.post('/api/generate-card', async (req, res) => {
   });
 });
 
+/**
+ * 画像だけを再生成する (カード設定はそのまま、イラストだけ作り直す)。
+ * 失敗した場合は E102 のエラーコードを返す。
+ */
+app.post('/api/regenerate-image', async (req, res) => {
+  const prompt = String((req.body && req.body.prompt) || '').slice(0, 1200);
+  if (!prompt) {
+    return res.status(400).json({ ok: false, errorCode: 'E104', error: '画像プロンプトがありません' });
+  }
+  let image = null;
+  let imageProvider = 'none';
+  let cfError = CF_ACCOUNT_ID && CF_API_TOKEN ? '' : 'Cloudflare未設定';
+  let geminiImageError = '';
+  if (CF_ACCOUNT_ID && CF_API_TOKEN) {
+    try {
+      image = await cloudflareImage(prompt);
+      if (image) imageProvider = 'cloudflare-workers-ai';
+      else cfError = 'Cloudflareが画像を返しませんでした';
+    } catch (err) {
+      cfError = err.message;
+      console.error('cloudflare image error (regen):', err.message);
+    }
+  }
+  if (!image && GEMINI_API_KEY) {
+    try {
+      image = await geminiImage(prompt);
+      if (image) imageProvider = 'gemini-image';
+      else geminiImageError = 'Geminiが画像を返しませんでした';
+    } catch (err) {
+      geminiImageError = err.message;
+      console.error('gemini image error (regen):', err.message);
+    }
+  }
+  if (!image) {
+    const detail = `Cloudflare: ${cfError || '不明'} / Gemini画像: ${geminiImageError || '未実行'}`;
+    logAdmin('error', `regen-failed code=E102 detail=${detail}`);
+    return res.status(502).json({ ok: false, errorCode: 'E102', error: '画像生成に失敗しました', detail });
+  }
+  logAdmin('generate', `regen provider=${imageProvider}`);
+  res.json({ ok: true, imageDataUrl: image, imageProvider });
+});
+
 app.get('/api/cards', (req, res) => {
   res.json({ cards });
 });
@@ -758,6 +800,7 @@ app.post('/api/cards', async (req, res) => {
     profile: String(body.profile || '').slice(0, 80),
     badge: String(body.badge || 'STAR').slice(0, 12),
     sample: Boolean(body.sample),
+    imagePrompt: String(body.imagePrompt || '').slice(0, 700),
     role: String(body.role || '').slice(0, 120),
     features: String(body.features || '').slice(0, 200),
     styleAndBg: String(body.styleAndBg || '').slice(0, 200),
@@ -769,8 +812,15 @@ app.post('/api/cards', async (req, res) => {
   if (imageFile) card.imageFile = imageFile;
   // Filebaseへ保存するのはカード本体PNGのみ (POST /api/cards/image 経由)。
   // イラスト単体は保存しない (2026-11-13 ユーザー指定)。
-  cards.push(card);
-  if (cards.length > MAX_CARDS) cards = cards.slice(cards.length - MAX_CARDS);
+  // 同じidのカードが既にあれば上書きする (画像再生成後の更新で二重登録しないため)
+  const existingIdx = cards.findIndex((c) => c.id === card.id);
+  if (existingIdx >= 0) {
+    card.cardNumber = cards[existingIdx].cardNumber;
+    cards[existingIdx] = card;
+  } else {
+    cards.push(card);
+    if (cards.length > MAX_CARDS) cards = cards.slice(cards.length - MAX_CARDS);
+  }
   saveCards(cards);
   res.status(201).json({ card, cards });
 });
