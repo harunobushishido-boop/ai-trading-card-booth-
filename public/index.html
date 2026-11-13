@@ -147,6 +147,9 @@
       0% { top: 0%; }
       100% { top: 100%; }
     }
+    /* ふりがな: 設定でオフにすると読み仮名だけ隠れる */
+    #booth-app:not(.furigana-on) rt { display: none; }
+    #booth-app rt { font-size: 0.52em; color: #a5f3fc; letter-spacing: 0.02em; }
     .forging-scanline {
       position: absolute;
       left: 0;
@@ -172,7 +175,7 @@
   <!-- =====================================================================
        MODE 1: 制作ブースモード (デフォルト画面)
        ===================================================================== -->
-  <div id="booth-app" class="h-screen w-screen overflow-hidden flex flex-col">
+  <div id="booth-app" class="h-screen w-screen overflow-hidden flex flex-col furigana-on">
     <!-- ヘッダーバー (高さ固定・見切れ防止) -->
     <header class="h-14 shrink-0 px-3 md:px-6 border-b border-cyan-500/30 bg-slate-950/85 backdrop-blur-md flex items-center justify-between gap-2 z-20">
       <div class="flex items-center gap-2.5 min-w-0" title="">
@@ -305,10 +308,10 @@
         <div id="chat-input-panel" class="shrink-0 p-3 bg-slate-950/90 border-t border-slate-800/90 space-y-2">
           <!-- クイック候補チップ -->
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] text-slate-400 font-medium shrink-0">💡 タップで簡単入力:</span>
+            <span class="text-[11px] text-slate-400 font-medium shrink-0">💡 タップで<ruby>簡単<rt>かんたん</rt></ruby><ruby>入力<rt>にゅうりょく</rt></ruby>:</span>
             <button id="btn-omakase" type="button"
               class="px-2.5 py-1 rounded-full text-xs font-bold bg-gradient-to-r from-amber-500 to-pink-500 hover:from-amber-400 hover:to-pink-400 text-slate-950 shadow-sm shadow-amber-500/30 transition active:scale-95 shrink-0">
-              🎲 おまかせ入力
+              🎲 おまかせ<ruby>入力<rt>にゅうりょく</rt></ruby>
             </button>
           </div>
           <div id="quick-chips" class="flex flex-wrap gap-1.5">
@@ -326,7 +329,7 @@
             </button>
             <button id="btn-send" type="submit"
               class="px-4 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white shadow-lg shadow-cyan-500/25 transition active:scale-95 shrink-0 flex items-center gap-1">
-              <span>決定</span>
+              <span><ruby>決定<rt>けってい</rt></ruby></span>
               <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                 <line x1="22" y1="2" x2="11" y2="13"></line>
                 <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
@@ -389,7 +392,7 @@
               <div class="forging-scanline"></div>
               <div class="w-16 h-16 rounded-full border-4 border-cyan-400 border-t-fuchsia-500 animate-spin mb-4"></div>
               <p class="font-display font-black text-sm tracking-widest text-cyan-300 animate-pulse">SUMMONING...</p>
-              <p id="forging-status-text" class="text-xs text-slate-300 mt-2">AIがイラストと必殺技を錬成中！</p>
+              <p id="forging-status-text" class="text-xs text-slate-300 mt-2">AIがイラストと<ruby>必殺技<rt>ひっさつわざ</rt></ruby>を<ruby>錬成中<rt>れんせいちゅう</rt></ruby>！</p>
             </div>
           </div>
 
@@ -397,7 +400,7 @@
           <div id="stage-error" class="hidden relative z-10 flex-col items-center justify-center">
             <div class="w-64 md:w-80 rounded-2xl border-2 border-red-500 bg-slate-950/90 overflow-hidden shadow-2xl shadow-red-500/30 flex flex-col items-center justify-center p-6 text-center">
               <div class="text-5xl mb-3">⚠️</div>
-              <p class="font-display font-black text-sm tracking-widest text-red-400">生成に失敗しました</p>
+              <p class="font-display font-black text-sm tracking-widest text-red-400"><ruby>生成<rt>せいせい</rt></ruby>に<ruby>失敗<rt>しっぱい</rt></ruby>しました</p>
               <p class="text-[11px] text-slate-400 mt-3">エラーコード</p>
               <p id="error-code" class="font-display font-black text-4xl tracking-widest text-white">E102</p>
               <p id="error-message" class="text-xs text-slate-200 mt-2"></p>
@@ -428,22 +431,22 @@
         <div id="card-action-bar" class="shrink-0 pt-2.5 mt-1 border-t border-slate-800/80 flex flex-wrap items-center justify-center gap-2 md:gap-3">
           <button id="btn-next-card" type="button"
             class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 transition active:scale-95 flex items-center gap-1.5">
-            <span>🔄 次のカードを作る</span>
+            <span>🔄 <ruby>次<rt>つぎ</rt></ruby>のカードを<ruby>作<rt>つく</rt></ruby>る</span>
           </button>
 
           <button id="btn-zoom-photo" type="button" disabled
             class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-fuchsia-500/25 transition active:scale-95 flex items-center gap-1.5">
-            <span>🔍 大きく表示</span>
+            <span>🔍 <ruby>大<rt>おお</rt></ruby>きく<ruby>表示<rt>ひょうじ</rt></ruby></span>
           </button>
 
           <button id="btn-regen-image" type="button" disabled
             class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-violet-500/25 transition active:scale-95 flex items-center gap-1.5">
-            <span>🖼️ 画像を再生成</span>
+            <span>🖼️ <ruby>画像<rt>がぞう</rt></ruby>を<ruby>再生成<rt>さいせいせい</rt></ruby></span>
           </button>
 
           <button id="btn-remove-card" type="button" disabled
             class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-rose-500/25 transition active:scale-95 flex items-center gap-1.5">
-            <span>🗑️ 展示から取り消す</span>
+            <span>🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>
           </button>
         </div>
       </section>
@@ -627,6 +630,10 @@
       <p class="text-[11px] text-slate-400 mb-2">本番前にスタッフが作るカードは、管理者モードで作成すると「サンプル」として登録され、展示モニターでも「サンプル」と表示されます。</p>
       <button id="btn-admin-mode-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-md transition active:scale-95">管理者モードで続行</button>
       <p id="settings-admin-state" class="text-[11px] text-slate-400 mt-1.5">現在：通常モード</p>
+      <div class="border-t border-slate-700 my-4"></div>
+      <p class="text-xs font-bold text-emerald-300 mb-1.5">ふりがな</p>
+      <p id="settings-furigana-state" class="text-[11px] text-slate-400 mb-2">現在：ふりがな表示中（漢字の上に読み仮名が出ます）</p>
+      <button id="btn-furigana-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95">ふりがなをオフにする</button>
       <div class="border-t border-slate-700 my-4"></div>
       <p class="text-xs font-bold text-cyan-200 mb-1.5">接続テスト</p>
       <p class="text-[11px] text-slate-400 mb-2">Gemini・Cloudflare（画像生成）・Filebaseが本当に応答するか、その場で実測します。生成がおかしいときはまずここで確認してください。</p>
@@ -1763,7 +1770,7 @@
 
         appendChatMessage(
           'mc',
-          'ようこそ！世界に1つだけのカードを作りましょう！✨<br><strong class="text-cyan-300">①どんな動物や職業のキャラにしたいですか？</strong><br><span class="text-xs text-slate-300">（例：猫の魔法使い、サイボーグの侍など）</span>'
+          'ようこそ！<ruby>世界<rt>せかい</rt></ruby>に1つだけのカードを<ruby>作<rt>つく</rt></ruby>りましょう！✨<br><strong class="text-cyan-300">①どんな<ruby>動物<rt>どうぶつ</rt></ruby>や<ruby>職業<rt>しょくぎょう</rt></ruby>のキャラにしたいですか？</strong><br><span class="text-xs text-slate-300">（<ruby>例<rt>れい</rt></ruby>：<ruby>猫<rt>ねこ</rt></ruby>の<ruby>魔法使<rt>まほうつか</rt></ruby>い、サイボーグの<ruby>侍<rt>さむらい</rt></ruby>など）</span>'
         );
         renderStepChips(1);
       }
@@ -1851,7 +1858,7 @@
           setTimeout(() => {
             appendChatMessage(
               'mc',
-              `おおっ、「<strong class="text-cyan-300">${escapeHtml(text)}</strong>」ですね！最高にワクワクします！🔥<br><strong class="text-fuchsia-300">②そのキャラの服装・持ち物・性格などの特徴を教えてください！</strong>`
+              `おおっ、「<strong class="text-cyan-300">${escapeHtml(text)}</strong>」ですね！最高にワクワクします！🔥<br><strong class="text-fuchsia-300">②そのキャラの<ruby>服装<rt>ふくそう</rt></ruby>・<ruby>持<rt>も</rt></ruby>ち<ruby>物<rt>もの</rt></ruby>・<ruby>性格<rt>せいかく</rt></ruby>などの<ruby>特徴<rt>とくちょう</rt></ruby>を<ruby>教<rt>おし</rt></ruby>えてください！</strong>`
             );
           }, 260);
         } else if (state.step === 2) {
@@ -1863,7 +1870,7 @@
           setTimeout(() => {
             appendChatMessage(
               'mc',
-              `なるほど、「<strong class="text-fuchsia-300">${escapeHtml(text)}</strong>」ですね！バッチリ決まってます！⚡<br><strong class="text-amber-300">③どんなイラストの雰囲気（画風）と背景がいいですか？</strong><br><span class="text-xs text-slate-300">（例：日本のアニメ風で夜の森、アメコミ風で宇宙など）</span>`
+              `なるほど、「<strong class="text-fuchsia-300">${escapeHtml(text)}</strong>」ですね！バッチリ決まってます！⚡<br><strong class="text-amber-300">③どんなイラストの<ruby>雰囲気<rt>ふんいき</rt></ruby>（<ruby>画風<rt>がふう</rt></ruby>）と<ruby>背景<rt>はいけい</rt></ruby>がいいですか？</strong><br><span class="text-xs text-slate-300">（<ruby>例<rt>れい</rt></ruby>：<ruby>日本<rt>にほん</rt></ruby>のアニメ<ruby>風<rt>ふう</rt></ruby>で<ruby>夜<rt>よる</rt></ruby>の<ruby>森<rt>もり</rt></ruby>、アメコミ<ruby>風<rt>ふう</rt></ruby>で<ruby>宇宙<rt>うちゅう</rt></ruby>など）</span>`
             );
           }, 260);
         } else if (state.step === 3) {
@@ -1874,7 +1881,7 @@
 
           appendChatMessage(
             'mc',
-            '完璧です！ではカードを生成します！<br>エネルギー最大充填……<strong class="text-amber-300">召喚スタート！！</strong>🌟'
+            '<ruby>完璧<rt>かんぺき</rt></ruby>です！ではカードを<ruby>生成<rt>せいせい</rt></ruby>します！<br>エネルギー<ruby>最大<rt>さいだい</rt></ruby><ruby>充填<rt>じゅうてん</rt></ruby>……<strong class="text-amber-300"><ruby>召喚<rt>しょうかん</rt></ruby>スタート！！</strong>🌟'
           );
 
           await generateAndRevealCard();
@@ -1901,7 +1908,7 @@
         playSound('pop');
         appendChatMessage(
           'mc',
-          `ごめんなさい、生成に失敗しちゃいました…💦<br>スタッフの人にこのエラーコードを教えてください：<strong class="text-red-300">${escapeHtml(genError.code || 'E100')}</strong>`
+          `ごめんなさい、<ruby>生成<rt>せいせい</rt></ruby>に<ruby>失敗<rt>しっぱい</rt></ruby>しちゃいました…💦<br>スタッフの<ruby>人<rt>ひと</rt></ruby>にこのエラーコードを<ruby>教<rt>おし</rt></ruby>えてください：<strong class="text-red-300">${escapeHtml(genError.code || 'E100')}</strong>`
         );
         document.getElementById('btn-error-retry').onclick = () => { generateAndRevealCard(); };
         document.getElementById('btn-error-reset').onclick = () => { location.reload(); };
@@ -2281,7 +2288,8 @@
         const countEl = document.getElementById('showcase-count');
 
         if (!track) return;
-        const cards = state.showcaseCards;
+        // 展示レーンに出すのは最新の30件まで
+        const cards = state.showcaseCards.slice(-30);
         if (countEl) countEl.textContent = String(cards.length);
 
         if (cards.length === 0) {
@@ -2456,6 +2464,7 @@
           }
           let recognition = null;
           let listening = false;
+          let baseText = '';
           const stopUI = () => {
             listening = false;
             micIcon.textContent = '🎤';
@@ -2476,8 +2485,9 @@
               for (const result of event.results) {
                 transcript += result[0].transcript;
               }
-              // 入力欄に反映するだけ (送信しない)
-              inputEl.value = transcript.slice(0, 80);
+              // 入力欄に反映するだけ (送信しない)。
+              // 音声を始めた時点の入力内容を土台にするので、止めて再開しても消えず続きから書ける。
+              inputEl.value = (baseText + transcript).slice(0, 80);
             };
             recognition.onend = stopUI;
             recognition.onerror = (event) => {
@@ -2488,6 +2498,7 @@
                 showToast('声が聞き取れませんでした。もう一度お試しください', 'error');
               }
             };
+            baseText = inputEl.value;
             try {
               recognition.start();
               listening = true;
@@ -2601,10 +2612,10 @@
           const btn = document.getElementById('btn-remove-card');
           if (!btn.dataset.armed) {
             btn.dataset.armed = '1';
-            btn.innerHTML = '<span>⚠️ 本当に取り消す？もう一度タップ</span>';
+            btn.innerHTML = '<span>⚠️ <ruby>本当<rt>ほんとう</rt></ruby>に<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す？もう<ruby>一度<rt>いちど</rt></ruby>タップ</span>';
             setTimeout(() => {
               delete btn.dataset.armed;
-              btn.innerHTML = '<span>🗑️ 展示から取り消す</span>';
+              btn.innerHTML = '<span>🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>';
             }, 3000);
             return;
           }
@@ -2625,7 +2636,7 @@
           } catch (err) {
             showToast(`取り消しに失敗しました: ${err.message}`, 'error');
             btn.disabled = false;
-            btn.innerHTML = '<span>🗑️ 展示から取り消す</span>';
+            btn.innerHTML = '<span>🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>';
           }
         });
 
@@ -2690,6 +2701,29 @@
             }
           });
         }
+        // ふりがな ON/OFF (端末に保存される)
+        const furiganaBtn = document.getElementById('btn-furigana-toggle');
+        const furiganaState = document.getElementById('settings-furigana-state');
+        const boothApp = document.getElementById('booth-app');
+        const applyFuriganaUI = () => {
+          const on = boothApp && boothApp.classList.contains('furigana-on');
+          if (furiganaState) furiganaState.textContent = on
+            ? '現在：ふりがな表示中（漢字の上に読み仮名が出ます）'
+            : '現在：ふりがなはオフです';
+          if (furiganaBtn) furiganaBtn.textContent = on ? 'ふりがなをオフにする' : 'ふりがなをオンにする';
+        };
+        if (boothApp && localStorage.getItem('booth-furigana') === 'off') {
+          boothApp.classList.remove('furigana-on');
+        }
+        if (furiganaBtn) {
+          furiganaBtn.addEventListener('click', () => {
+            const on = boothApp.classList.toggle('furigana-on');
+            localStorage.setItem('booth-furigana', on ? 'on' : 'off');
+            applyFuriganaUI();
+            playSound('pop');
+          });
+        }
+        applyFuriganaUI();
         const purge = document.getElementById('btn-purge-filebase');
         const purgeConfirm = document.getElementById('btn-purge-filebase-confirm');
         if (purge && purgeConfirm) {

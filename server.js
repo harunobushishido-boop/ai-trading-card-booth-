@@ -715,7 +715,7 @@ async function deleteFilebaseObjectsForCards(list) {
   for (const card of list) {
     const keys = [card.filebaseCardKey, card.filebaseArtKey].filter(Boolean);
     if (keys.length === 0 && (card.filebaseCardUrl || card.filebaseArtUrl)) {
-      keys.push(`cards/${card.id}-card.png`);
+      keys.push(`${card.sample ? 'samples' : 'cards'}/${card.id}-card.png`);
     }
     for (const key of keys) {
       attempted += 1;
@@ -959,7 +959,8 @@ app.post('/api/cards/image', async (req, res) => {
     return res.json({ ok: true, storage: 'server-tmp', url: null, note: 'FILEBASE env vars are not set' });
   }
   try {
-    const key = `cards/${card.id}-card.png`;
+    // サンプルは通常カードと分けて samples/ フォルダに保存する
+    const key = `${card.sample ? 'samples' : 'cards'}/${card.id}-card.png`;
     await filebasePutWithRetry(key, parsed.buffer, 'image/png');
     card.filebaseCardKey = key;
     card.filebaseCardUrl = filebasePresignedGetUrl(key);
