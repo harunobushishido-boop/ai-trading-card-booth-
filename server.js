@@ -856,8 +856,23 @@ app.post('/api/cards', async (req, res) => {
     cards.push(card);
     if (cards.length > MAX_CARDS) cards = cards.slice(cards.length - MAX_CARDS);
   }
+
+  // お客様のカードが1枚増えるごとに、サンプルを古い順に1枚ずつ消していく。
+  // (サンプルは「場つなぎ」用。お客様のカードで置き換わっていく)
+  let removedSampleId = null;
+  if (!card.sample && existingIdx < 0) {
+    const sampleIdx = cards.findIndex((c) => c.sample && c.id !== card.id);
+    if (sampleIdx >= 0) {
+      const [removed] = cards.splice(sampleIdx, 1);
+      removedSampleId = removed.id;
+      logAdmin('info', `sample-removed id=${removed.id} name=${removed.name} (replaced by customer card)`);
+      if (HAS_FILEBASE) {
+        deleteFilebaseObjectsForCards([removed]).catch((err) => console.error('sample filebase delete error:', err.message));
+      }
+    }
+  }
   saveCards(cards);
-  res.status(201).json({ card, cards });
+  res.status(201).json({ card, cards, removedSampleId });
 });
 
 /** 完成カード全体のPNG(750x1050)を受け取りFilebaseへ保存する。ダウンロードの代替 */
