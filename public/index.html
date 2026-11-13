@@ -148,8 +148,8 @@
       100% { top: 100%; }
     }
     /* ふりがな: 設定でオフにすると読み仮名だけ隠れる */
-    #booth-app:not(.furigana-on) rt { display: none; }
-    #booth-app rt { font-size: 0.52em; color: #a5f3fc; letter-spacing: 0.02em; }
+    #booth-app:not(.furigana-on) rt, #showcase-app:not(.furigana-on) rt { display: none; }
+    #booth-app rt, #showcase-app rt { font-size: 0.52em; color: #a5f3fc; letter-spacing: 0.02em; }
     .forging-scanline {
       position: absolute;
       left: 0;
@@ -192,11 +192,11 @@
               AI CARD STUDIO
             </h1>
             <span class="hidden sm:inline-block px-2 py-0.5 text-[10px] font-bold rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40">
-              文化祭特別ブース
+              <ruby>文化祭<rt>ぶんかさい</rt></ruby>特別ブース
             </span>
-            <span id="admin-mode-badge" class="hidden px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/25 text-amber-200 border border-amber-400/50">管理者モード中：サンプル作成</span>
+            <span id="admin-mode-badge" class="hidden px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/25 text-amber-200 border border-amber-400/50"><ruby>管理者<rt>かんりしゃ</rt></ruby>モード中：サンプル作成</span>
           </div>
-          <p class="text-[11px] text-slate-400 truncate hidden md:block">世界に1枚だけのオリジナルAIトレーディングカードを作ろう！</p>
+          <p class="text-[11px] text-slate-400 truncate hidden md:block"><ruby>世界<rt>せかい</rt></ruby>に1枚だけのオリジナルAIトレーディングカードを作ろう！</p>
         </div>
       </div>
 
@@ -205,7 +205,7 @@
         <!-- AIエンジン状態バッジ -->
         <div id="ai-status-badge" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-900 border border-slate-700 text-slate-300">
           <span id="ai-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="ai-status-text">接続確認中...</span>
+          <span id="ai-status-text"><ruby>接続<rt>せつぞく</rt></ruby><ruby>確認<rt>かくにん</rt></ruby>中...</span>
         </div>
 
         <!-- 効果音ミュート切替 -->
@@ -227,7 +227,7 @@
         <button id="btn-open-settings" type="button" title="設定（スタッフ用）"
           class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-500/50 transition active:scale-95">
           <span>⚙️</span>
-          <span>設定</span>
+          <span><ruby>設定<rt>せってい</rt></ruby></span>
         </button>
 
         <!-- 外部展示モニター起動ボタン -->
@@ -238,7 +238,7 @@
             <line x1="8" y1="21" x2="16" y2="21"></line>
             <line x1="12" y1="17" x2="12" y2="21"></line>
           </svg>
-          <span>展示モニター</span>
+          <span><ruby>展示<rt>てんじ</rt></ruby>モニター</span>
         </button>
 
         <!-- 全画面表示ボタン -->
@@ -247,7 +247,7 @@
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
           </svg>
-          <span class="hidden sm:inline">全画面表示</span>
+          <span class="hidden sm:inline">全画面<ruby>表示<rt>ひょうじ</rt></ruby></span>
         </button>
       </div>
     </header>
@@ -366,7 +366,7 @@
                 </svg>
               </div>
               <p class="font-display font-bold text-xs tracking-widest text-cyan-300 mb-1">CARD BLUEPRINT</p>
-              <p class="text-xs text-slate-300 leading-relaxed mb-3">MCルミナの3つの質問に答えると、ここに君だけのカードが召喚されるよ！</p>
+              <p class="text-xs text-slate-300 leading-relaxed mb-3">MCルミナの3つの質問に答えると、ここに君だけのカードが<ruby>召喚<rt>しょうかん</rt></ruby>されるよ！</p>
               
               <!-- 入力済みパラメータのリアルタイム表示 -->
               <div class="w-full space-y-1.5 text-left text-[11px]">
@@ -375,11 +375,11 @@
                   <span id="preview-ans-1" class="text-cyan-300 font-bold truncate">未定</span>
                 </div>
                 <div class="px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-800 flex items-center justify-between gap-2">
-                  <span class="text-slate-400 shrink-0">② 特徴:</span>
+                  <span class="text-slate-400 shrink-0">② <ruby>特徴<rt>とくちょう</rt></ruby>:</span>
                   <span id="preview-ans-2" class="text-fuchsia-300 font-bold truncate">未定</span>
                 </div>
                 <div class="px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-800 flex items-center justify-between gap-2">
-                  <span class="text-slate-400 shrink-0">③ 画風/背景:</span>
+                  <span class="text-slate-400 shrink-0">③ <ruby>画風<rt>がふう</rt></ruby>/<ruby>背景<rt>はいけい</rt></ruby>:</span>
                   <span id="preview-ans-3" class="text-amber-300 font-bold truncate">未定</span>
                 </div>
               </div>
@@ -405,8 +405,8 @@
               <p id="error-code" class="font-display font-black text-4xl tracking-widest text-white">E102</p>
               <p id="error-message" class="text-xs text-slate-200 mt-2"></p>
               <p id="error-detail" class="text-[10px] text-slate-500 mt-1 break-all"></p>
-              <button id="btn-error-retry" type="button" class="mt-4 w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-md transition active:scale-95">もう一度ためす</button>
-              <button id="btn-error-reset" type="button" class="mt-2 w-full py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">最初からやり直す</button>
+              <button id="btn-error-retry" type="button" class="mt-4 w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-md transition active:scale-95">もう<ruby>一度<rt>いちど</rt></ruby>ためす</button>
+              <button id="btn-error-reset" type="button" class="mt-2 w-full py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><ruby>最初<rt>さいしょ</rt></ruby>からやり直す</button>
             </div>
           </div>
 
@@ -476,13 +476,13 @@
               LIVE SHOWCASE
             </span>
           </div>
-          <p class="text-xs text-slate-400">カードをクリックすると拡大表示されます！完成したカードはストレージに保存されています☁️</p>
+          <p class="text-xs text-slate-400">カードをクリックすると<ruby>拡大<rt>かくだい</rt></ruby><ruby>表示<rt>ひょうじ</rt></ruby>されます！<ruby>完成<rt>かんせい</rt></ruby>したカードはストレージに<ruby>保存<rt>ほぞん</rt></ruby>されています☁️</p>
         </div>
       </div>
 
       <div class="flex items-center gap-2.5 md:gap-4">
         <div class="px-3.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs md:text-sm font-bold text-cyan-300">
-          展示枚数: <span id="showcase-count" class="text-white font-display text-base">0</span> 枚
+          <ruby>展示<rt>てんじ</rt></ruby><ruby>枚数<rt>まいすう</rt></ruby>: <span id="showcase-count" class="text-white font-display text-base">0</span> 枚
         </div>
 
         <button id="btn-showcase-sound" type="button"
@@ -497,7 +497,7 @@
 
         <button id="btn-showcase-reset-open" type="button"
           class="px-3.5 py-2 rounded-xl bg-rose-950/80 hover:bg-rose-900 border border-rose-500/50 text-xs font-bold text-rose-200 transition">
-          展示リセット
+          <ruby>展示<rt>てんじ</rt></ruby>リセット
         </button>
       </div>
     </header>
@@ -555,13 +555,13 @@
     <div class="w-full max-w-lg flex items-center justify-between mb-3">
       <div class="flex items-center gap-2">
         <span class="px-2.5 py-1 rounded-full text-xs font-bold bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40">
-          🔍 拡大表示モード
+          🔍 <ruby>拡大<rt>かくだい</rt></ruby><ruby>表示<rt>ひょうじ</rt></ruby>モード
         </span>
         <span class="text-xs text-slate-300 hidden sm:inline">指やマウスでカードを傾けられるよ！</span>
       </div>
       <button id="btn-close-photo-modal" type="button"
         class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-600 transition">
-        ✕ 閉じる
+        ✕ <ruby>閉<rt>と</rt></ruby>じる
       </button>
     </div>
 
@@ -578,7 +578,7 @@
     <div class="mt-3 flex items-center gap-3">
       <button id="btn-modal-download" type="button"
         class="px-5 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 shadow-lg shadow-cyan-500/30 transition active:scale-95">
-        ☁️ ストレージに保存する
+        ☁️ ストレージに<ruby>保存<rt>ほぞん</rt></ruby>する
       </button>
     </div>
   </div>
@@ -591,13 +591,13 @@
           !
         </div>
         <div>
-          <h3 class="font-bold text-base text-white">展示モニターのリセット</h3>
-          <p class="text-xs text-slate-400">全端末の展示カード一覧に即座に反映されます</p>
+          <h3 class="font-bold text-base text-white"><ruby>展示<rt>てんじ</rt></ruby>モニターのリセット</h3>
+          <p class="text-xs text-slate-400">全端末の<ruby>展示<rt>てんじ</rt></ruby>カード一覧に即座に反映されます</p>
         </div>
       </div>
 
       <p class="text-sm text-slate-300 leading-relaxed">
-        現在の展示カードをリセットしますか？目的に合わせてリセット方法を選んでください。
+        <ruby>現在<rt>げんざい</rt></ruby>の<ruby>展示<rt>てんじ</rt></ruby>カードをリセットしますか？目的に合わせてリセット方法を選んでください。
       </p>
 
       <div class="space-y-2.5 pt-1">
@@ -607,7 +607,7 @@
         </button>
         <button id="btn-reset-empty" type="button"
           class="w-full py-2.5 px-4 rounded-xl font-bold text-sm bg-rose-600 hover:bg-rose-500 text-white transition">
-          🗑️ 0枚に全消去する（来場者スタート用）
+          🗑️ 0枚に全<ruby>消去<rt>しょうきょ</rt></ruby>する（来場者スタート用）
         </button>
         <button id="btn-reset-cancel" type="button"
           class="w-full py-2 px-4 rounded-xl font-medium text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
@@ -623,27 +623,27 @@
   <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-md w-full shadow-2xl">
       <div class="flex items-center justify-between mb-3">
-        <h2 class="font-display font-black text-base text-white tracking-wider">⚙️ 設定（スタッフ用）</h2>
-        <button id="btn-settings-close" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-600 transition">✕ 閉じる</button>
+        <h2 class="font-display font-black text-base text-white tracking-wider">⚙️ <ruby>設定<rt>せってい</rt></ruby>（スタッフ用）</h2>
+        <button id="btn-settings-close" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-600 transition">✕ <ruby>閉<rt>と</rt></ruby>じる</button>
       </div>
       <p class="text-xs font-bold text-amber-200 mb-1.5">サンプルカードの作成</p>
-      <p class="text-[11px] text-slate-400 mb-2">本番前にスタッフが作るカードは、管理者モードで作成すると「サンプル」として登録され、展示モニターでも「サンプル」と表示されます。</p>
-      <button id="btn-admin-mode-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-md transition active:scale-95">管理者モードで続行</button>
-      <p id="settings-admin-state" class="text-[11px] text-slate-400 mt-1.5">現在：通常モード</p>
+      <p class="text-[11px] text-slate-400 mb-2">本番前にスタッフが<ruby>作る<rt>つくる</rt></ruby>カードは、<ruby>管理者<rt>かんりしゃ</rt></ruby>モードで作成すると「サンプル」として登録され、<ruby>展示<rt>てんじ</rt></ruby>モニターでも「サンプル」と<ruby>表示<rt>ひょうじ</rt></ruby>されます。</p>
+      <button id="btn-admin-mode-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-md transition active:scale-95"><ruby>管理者<rt>かんりしゃ</rt></ruby>モードで続行</button>
+      <p id="settings-admin-state" class="text-[11px] text-slate-400 mt-1.5"><ruby>現在<rt>げんざい</rt></ruby>：通常モード</p>
       <div class="border-t border-slate-700 my-4"></div>
       <p class="text-xs font-bold text-emerald-300 mb-1.5">ふりがな</p>
-      <p id="settings-furigana-state" class="text-[11px] text-slate-400 mb-2">現在：ふりがな表示中（漢字の上に読み仮名が出ます）</p>
+      <p id="settings-furigana-state" class="text-[11px] text-slate-400 mb-2"><ruby>現在<rt>げんざい</rt></ruby>：ふりがな<ruby>表示<rt>ひょうじ</rt></ruby>中（<ruby>漢字<rt>かんじ</rt></ruby>の上に<ruby>読み仮名<rt>よみがな</rt></ruby>が出ます）</p>
       <button id="btn-furigana-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95">ふりがなをオフにする</button>
       <div class="border-t border-slate-700 my-4"></div>
-      <p class="text-xs font-bold text-cyan-200 mb-1.5">接続テスト</p>
-      <p class="text-[11px] text-slate-400 mb-2">Gemini・Cloudflare（画像生成）・Filebaseが本当に応答するか、その場で実測します。生成がおかしいときはまずここで確認してください。</p>
-      <button id="btn-settings-test" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md transition active:scale-95">接続テストを実行</button>
+      <p class="text-xs font-bold text-cyan-200 mb-1.5"><ruby>接続<rt>せつぞく</rt></ruby>テスト</p>
+      <p class="text-[11px] text-slate-400 mb-2">Gemini・Cloudflare（<ruby>画像<rt>がぞう</rt></ruby><ruby>生成<rt>せいせい</rt></ruby>）・Filebaseが<ruby>本当<rt>ほんとう</rt></ruby>に応答するか、その場で実測します。<ruby>生成<rt>せいせい</rt></ruby>がおかしいときはまずここで<ruby>確認<rt>かくにん</rt></ruby>してください。</p>
+      <button id="btn-settings-test" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md transition active:scale-95"><ruby>接続<rt>せつぞく</rt></ruby>テストを実行</button>
       <pre id="settings-test-result" class="hidden mt-2 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:10rem; overflow-y:auto;"></pre>
       <div class="border-t border-slate-700 my-4"></div>
-      <p class="text-xs font-bold text-red-300 mb-1.5">データの削除</p>
-      <p class="text-[11px] text-slate-400 mb-2">Filebaseに保存されたカード画像データを全て削除します（展示中のカード表示は残ります）。展示のリセットを行うと、Filebaseのデータも一緒に消えます。</p>
+      <p class="text-xs font-bold text-red-300 mb-1.5">データの<ruby>削除<rt>さくじょ</rt></ruby></p>
+      <p class="text-[11px] text-slate-400 mb-2">Filebaseに<ruby>保存<rt>ほぞん</rt></ruby>されたカード<ruby>画像<rt>がぞう</rt></ruby>データを全て<ruby>削除<rt>さくじょ</rt></ruby>します（<ruby>展示<rt>てんじ</rt></ruby>中のカード<ruby>表示<rt>ひょうじ</rt></ruby>は残ります）。<ruby>展示<rt>てんじ</rt></ruby>のリセットを行うと、Filebaseのデータも一緒に消えます。</p>
       <button id="btn-purge-filebase" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95">Filebaseのデータを全て消す</button>
-      <button id="btn-purge-filebase-confirm" type="button" class="hidden w-full py-2.5 rounded-xl font-bold text-sm bg-red-600 hover:bg-red-500 text-white shadow-md transition active:scale-95">本当に削除する（取り消せません）</button>
+      <button id="btn-purge-filebase-confirm" type="button" class="hidden w-full py-2.5 rounded-xl font-bold text-sm bg-red-600 hover:bg-red-500 text-white shadow-md transition active:scale-95"><ruby>本当<rt>ほんとう</rt></ruby>に<ruby>削除<rt>さくじょ</rt></ruby>する（取り消せません）</button>
     </div>
   </div>
 
@@ -651,19 +651,19 @@
   <div id="admin-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-lg w-full shadow-2xl" style="max-height:90vh; overflow-y:auto;">
       <div class="flex items-center justify-between mb-3">
-        <h2 class="font-display font-black text-base text-white tracking-wider">🛠 管理画面（接続チェック）</h2>
-        <button id="btn-admin-close" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-600 transition">✕ 閉じる</button>
+        <h2 class="font-display font-black text-base text-white tracking-wider">🛠 管理画面（<ruby>接続<rt>せつぞく</rt></ruby>チェック）</h2>
+        <button id="btn-admin-close" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-600 transition">✕ <ruby>閉<rt>と</rt></ruby>じる</button>
       </div>
       <div id="admin-status" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
       <div class="flex flex-wrap gap-2 mt-4">
         <button id="btn-admin-test-gemini" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-cyan-500 to-blue-500 text-white transition active:scale-95">Geminiテスト</button>
         <button id="btn-admin-test-cloudflare" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-fuchsia-500 to-purple-500 text-white transition active:scale-95">Cloudflareテスト</button>
         <button id="btn-admin-test-filebase" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-emerald-500 to-teal-500 text-white transition active:scale-95">Filebaseテスト</button>
-        <button id="btn-admin-test-all" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-700 hover:bg-slate-600 text-white border border-slate-500 transition active:scale-95">全部テスト</button>
-        <button id="btn-admin-refresh" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">状態を更新</button>
+        <button id="btn-admin-test-all" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-700 hover:bg-slate-600 text-white border border-slate-500 transition active:scale-95"><ruby>全部<rt>ぜんぶ</rt></ruby>テスト</button>
+        <button id="btn-admin-refresh" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><ruby>状態<rt>じょうたい</rt></ruby>を更新</button>
       </div>
       <pre id="admin-test-result" class="hidden mt-3 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:12rem; overflow-y:auto;"></pre>
-      <h3 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">最近の動作ログ</h3>
+      <h3 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">最近の<ruby>動作<rt>どうさ</rt></ruby>ログ</h3>
       <div id="admin-log" class="space-y-1 text-[11px] text-slate-400" style="max-height:10rem; overflow-y:auto;"></div>
     </div>
   </div>
@@ -885,7 +885,7 @@
 
         const toast = document.createElement('div');
         toast.className = `px-4 py-2.5 rounded-xl border shadow-xl text-xs font-bold backdrop-blur-md msg-pop ${colors[variant] || colors.info}`;
-        toast.textContent = message;
+        toast.innerHTML = annotateFurigana(escapeHtml(message));
         container.appendChild(toast);
 
         setTimeout(() => {
@@ -1584,13 +1584,13 @@
 
         if (state.hasCloudflare) {
           dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-          text.textContent = 'Cloudflare AI 画像生成 稼働中';
+          text.innerHTML = annotateFurigana('Cloudflare AI 画像生成 稼働中');
         } else if (state.hasApiKey) {
           dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-          text.textContent = 'Gemini AI 稼働中';
+          text.innerHTML = annotateFurigana('Gemini AI 稼働中');
         } else {
           dot.className = 'w-2 h-2 rounded-full bg-cyan-400 animate-pulse';
-          text.textContent = '内蔵アートAI 稼働中';
+          text.innerHTML = annotateFurigana('内蔵アートAI 稼働中');
         }
       }
 
@@ -1678,6 +1678,7 @@
       // 10. 制作ブース：MCルミナ会話進行ロジック
       // ===================================================================
       function appendChatMessage(sender, htmlContent) {
+        htmlContent = annotateFurigana(htmlContent);
         const container = document.getElementById('chat-messages');
         if (!container) return;
 
@@ -1721,7 +1722,7 @@
           4: 'GENERATING... カード召喚中！',
           5: 'COMPLETE! カード完成！ストレージに保存されるよ☁️'
         };
-        if (indicator) indicator.textContent = stepLabels[step] || '';
+        if (indicator) indicator.innerHTML = annotateFurigana(stepLabels[step] || '');
 
         const isInteractive = step >= 1 && step <= 3;
         if (inputEl) {
@@ -1739,7 +1740,7 @@
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 hover:bg-cyan-950 text-cyan-200 border border-cyan-500/35 hover:border-cyan-400 transition active:scale-95';
-          btn.textContent = chipText;
+          btn.innerHTML = annotateFurigana(escapeHtml(chipText));
           btn.addEventListener('click', () => {
             playSound('pop');
             handleUserAnswer(chipText);
@@ -1812,7 +1813,7 @@
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/50 hover:border-amber-300 transition active:scale-95';
-          btn.textContent = `⭐ ${text}`;
+          btn.innerHTML = '⭐ ' + annotateFurigana(escapeHtml(text));
           btn.addEventListener('click', () => {
             playSound('pop');
             handleUserAnswer(text);
@@ -1822,7 +1823,7 @@
         const reroll = document.createElement('button');
         reroll.type = 'button';
         reroll.className = 'px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 transition active:scale-95';
-        reroll.textContent = '🎲 ちがう候補';
+        reroll.innerHTML = annotateFurigana('🎲 ちがう候補');
         reroll.addEventListener('click', () => {
           playSound('pop');
           showSuggestions();
@@ -2059,6 +2060,24 @@
           .replace(/'/g, '&#039;');
       }
 
+      // ふりがな自動付与: 辞書にある漢字語に <ruby> を付ける。
+      // HTMLタグの中と、既に <ruby> で囲まれた部分は触らない (二重付与防止)。
+      const FURIGANA_MAP = { '文化祭':'ぶんかさい','魔法使い':'まほうつかい','必殺技':'ひっさつわざ','錬成中':'れんせいちゅう','再生成':'さいせいせい','管理者':'かんりしゃ','雰囲気':'ふんいき','取り消す':'とりけす','接続':'せつぞく','確認':'かくにん','削除':'さくじょ','保存':'ほぞん','展示':'てんじ','生成':'せいせい','画像':'がぞう','特徴':'とくちょう','性格':'せいかく','服装':'ふくそう','持ち物':'もちもの','背景':'はいけい','画風':'がふう','職業':'しょくぎょう','動物':'どうぶつ','世界':'せかい','完璧':'かんぺき','召喚':'しょうかん','失敗':'しっぱい','成功':'せいこう','稼働中':'かどうちゅう','内蔵':'ないぞう','枚数':'まいすう','設定':'せってい','決定':'けってい','入力':'にゅうりょく','送信':'そうしん','表示':'ひょうじ','音声':'おんせい','候補':'こうほ','簡単':'かんたん','最初':'さいしょ','本当':'ほんとう','一度':'いちど','侍':'さむらい','結果':'けっか','全部':'ぜんぶ','消去':'しょうきょ','完成':'かんせい','拡大':'かくだい','写真':'しゃしん','名前':'なまえ','属性':'ぞくせい','時間':'じかん','開始':'かいし','現在':'げんざい','最新':'さいしん','読み仮名':'よみがな','漢字':'かんじ','状態':'じょうたい','問題':'もんだい','必要':'ひつよう','追加':'ついか','変更':'へんこう','作る':'つくる','教えて':'おしえて','最大':'さいだい','充填':'じゅうてん','魔法':'まほう','猫':'ねこ','犬':'いぬ','森':'もり','夜':'よる','宇宙':'うちゅう','日本':'にほん','動作':'どうさ','有効':'ゆうこう','無効':'むこう','発生':'はっせい' };
+      const FURIGANA_RE = new RegExp(Object.keys(FURIGANA_MAP).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+      function annotateFurigana(html) {
+        let rubyDepth = 0;
+        return String(html).split(/(<[^>]+>)/g).map((part) => {
+          if (!part) return part;
+          if (part.startsWith('<')) {
+            if (/^<ruby[\s>]/i.test(part)) rubyDepth += 1;
+            else if (/^<\/ruby/i.test(part)) rubyDepth = Math.max(0, rubyDepth - 1);
+            return part;
+          }
+          if (rubyDepth > 0) return part;
+          return part.replace(FURIGANA_RE, (word) => `<ruby>${word}<rt>${FURIGANA_MAP[word]}</rt></ruby>`);
+        }).join('');
+      }
+
       // ===================================================================
       // 11. 拡大モーダル＆ストレージ保存機能（ダウンロードなし）
       // ===================================================================
@@ -2121,7 +2140,10 @@
       // ===================================================================
       async function initShowcaseMode() {
         document.getElementById('booth-app').classList.add('hidden');
-        document.getElementById('showcase-app').classList.remove('hidden');
+        const showcaseApp = document.getElementById('showcase-app');
+        showcaseApp.classList.remove('hidden');
+        // ふりがな設定 (ブース側の設定と共通) を展示側にも反映
+        showcaseApp.classList.toggle('furigana-on', localStorage.getItem('booth-furigana') !== 'off');
 
         // 初期カードロード
         await fetchAndSyncShowcaseCards(true);
@@ -2240,7 +2262,7 @@
         if (!overlay || !canvas) return;
 
         const rTheme = RARITY_CONFIG[card.rarity] || RARITY_CONFIG[3];
-        caption.innerHTML = `<span style="color:${rTheme.primary}">[${rTheme.code}]</span> ${escapeHtml(card.name)} — 必殺技: ${escapeHtml(card.specialMove)}`;
+        caption.innerHTML = annotateFurigana(`<span style="color:${rTheme.primary}">[${rTheme.code}]</span> ${escapeHtml(card.name)} — 必殺技: ${escapeHtml(card.specialMove)}`);
 
         await renderCardToCanvas(canvas, card);
         overlay.classList.remove('hidden');
@@ -2357,7 +2379,7 @@
               </div>
               <div class="text-xs md:text-sm font-bold text-white truncate max-w-full mt-1 flex items-center justify-center gap-1.5">
                 ${card.sample ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-400 text-slate-950 shrink-0">サンプル</span>' : ''}
-                <span class="truncate">${escapeHtml(card.name)}</span>
+                <span class="truncate">${annotateFurigana(escapeHtml(card.name))}</span>
               </div>
             `;
 
