@@ -597,6 +597,11 @@
       <button id="btn-admin-mode-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-md transition active:scale-95">管理者モードで続行</button>
       <p id="settings-admin-state" class="text-[11px] text-slate-400 mt-1.5">現在：通常モード</p>
       <div class="border-t border-slate-700 my-4"></div>
+      <p class="text-xs font-bold text-cyan-200 mb-1.5">接続テスト</p>
+      <p class="text-[11px] text-slate-400 mb-2">Gemini・Cloudflare（画像生成）・Filebaseが本当に応答するか、その場で実測します。生成がおかしいときはまずここで確認してください。</p>
+      <button id="btn-settings-test" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md transition active:scale-95">接続テストを実行</button>
+      <pre id="settings-test-result" class="hidden mt-2 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:10rem; overflow-y:auto;"></pre>
+      <div class="border-t border-slate-700 my-4"></div>
       <p class="text-xs font-bold text-red-300 mb-1.5">データの削除</p>
       <p class="text-[11px] text-slate-400 mb-2">Filebaseに保存されたカード画像データを全て削除します（展示中のカード表示は残ります）。展示のリセットを行うと、Filebaseのデータも一緒に消えます。</p>
       <button id="btn-purge-filebase" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95">Filebaseのデータを全て消す</button>
@@ -2441,6 +2446,32 @@
           updateAdminModeUI();
           showToast(state.adminMode ? '管理者モードを開始しました。この間に作ったカードは「サンプル」になります' : '管理者モードを終了しました', state.adminMode ? 'success' : 'info');
         });
+        const testBtn = document.getElementById('btn-settings-test');
+        const testOut = document.getElementById('settings-test-result');
+        if (testBtn && testOut) {
+          testBtn.addEventListener('click', async () => {
+            testBtn.disabled = true;
+            testOut.classList.remove('hidden');
+            testOut.textContent = 'テスト中…（本物のAPIに接続します）';
+            try {
+              const res = await fetch('/api/admin/test', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ target: 'all' })
+              });
+              const data = await res.json();
+              const r = data.results || {};
+              const line = (label, v) => v
+                ? `${label}: ${v.ok ? 'OK' : 'NG'}${v.model ? ` (${v.model})` : ''}${typeof v.latencyMs === 'number' ? ` ${v.latencyMs}ms` : ''}${v.ok ? '' : ` — ${v.reason || ''}`}`
+                : `${label}: 未実行`;
+              testOut.textContent = [line('Gemini', r.gemini), line('Cloudflare（画像生成）', r.cloudflare), line('Filebase', r.filebase)].join('\n');
+            } catch (err) {
+              testOut.textContent = `テスト失敗: ${err.message}（サーバーに接続できていません）`;
+            } finally {
+              testBtn.disabled = false;
+            }
+          });
+        }
         const purge = document.getElementById('btn-purge-filebase');
         const purgeConfirm = document.getElementById('btn-purge-filebase-confirm');
         if (purge && purgeConfirm) {
