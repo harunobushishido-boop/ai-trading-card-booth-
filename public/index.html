@@ -1685,6 +1685,7 @@
       }
 
       function renderStepChips(step) {
+        state.suggesting = false;
         const chipsContainer = document.getElementById('quick-chips');
         const indicator = document.getElementById('mc-step-indicator');
         const inputEl = document.getElementById('user-input');
@@ -1755,40 +1756,36 @@
         renderStepChips(1);
       }
 
-      /** 「おすすめ」と送られたとき: Gemini(サーバー経由)か手元の候補から3つ提示する */
+      /** 「おすすめ」と送られたとき: まず手元の候補を即表示し、Gemini候補が届いたら差し替える */
       async function showSuggestions() {
         appendChatMessage('mc', 'まかせて！<strong class="text-amber-300">おすすめを3つ</strong>出すね。気に入ったのをタップしてね！⭐');
-        let suggestions = null;
-        let source = 'local';
-        if (state.serverAvailable) {
-          try {
-            const res = await fetch('/api/suggest', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ step: state.step, answers: state.answers })
-            });
-            if (res.ok) {
-              const data = await res.json();
-              if (Array.isArray(data.suggestions) && data.suggestions.length > 0) {
-                suggestions = data.suggestions;
-                source = data.source || 'local';
-              }
-            }
-          } catch (err) {
-            console.warn('おすすめ取得に失敗:', err.message);
+        const token = (state.suggestToken = (state.suggestToken || 0) + 1);
+        const stepAtAsk = state.step;
+        // Geminiの応答を待たず、手元の候補をすぐに出す (待たせない)
+        const pool = (STEP_PRESETS[state.step] && STEP_PRESETS[state.step].randomPool) || [];
+        renderSuggestionChips([...pool].sort(() => Math.random() - 0.5).slice(0, 3));
+        if (!state.serverAvailable) return;
+        try {
+          const res = await fetch('/api/suggest', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ step: stepAtAsk, answers: state.answers })
+          });
+          if (!res.ok) return;
+          const data = await res.json();
+          // まだ同じ質問でおすすめ表示中のときだけ、Geminiの候補に差し替える
+          if (Array.isArray(data.suggestions) && data.suggestions.length > 0 && data.source === 'gemini'
+              && state.suggesting && state.suggestToken === token && state.step === stepAtAsk) {
+            renderSuggestionChips(data.suggestions);
+            appendChatMessage('mc', '<span class="text-xs text-slate-300">（Geminiが考えたおすすめに差し替えたよ）</span>');
           }
+        } catch (err) {
+          console.warn('おすすめ取得に失敗:', err.message);
         }
-        if (!suggestions) {
-          const pool = (STEP_PRESETS[state.step] && STEP_PRESETS[state.step].randomPool) || [];
-          suggestions = [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
-        }
-        if (source === 'gemini') {
-          appendChatMessage('mc', '<span class="text-xs text-slate-300">（Geminiが考えたおすすめだよ）</span>');
-        }
-        renderSuggestionChips(suggestions);
       }
 
       function renderSuggestionChips(list) {
+        state.suggesting = true;
         const chipsContainer = document.getElementById('quick-chips');
         if (!chipsContainer) return;
         chipsContainer.innerHTML = '';
@@ -1828,7 +1825,7 @@
         }
 
         // 「おすすめ」などと送られたら、回答として進めずにおすすめ候補を出す
-        if (/おすすめ|オススメ|おまかせで|なんでもいい|ランダムで|決めてほしい|わからない/.test(text)) {
+        if (/おすすめ|オススメ|おまかせで|おまかせ|なんでもいい|ランダムで|決めてほしい|わからない|分からない|思いつかない|浮かばない|適当|てきとう|任せる|まかせる/.test(text)) {
           await showSuggestions();
           return;
         }
