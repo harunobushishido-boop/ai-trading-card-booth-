@@ -40,7 +40,17 @@ const CF_API_BASE = process.env.CLOUDFLARE_API_BASE || 'https://api.cloudflare.c
 const FB_ACCESS_KEY = process.env.FILEBASE_ACCESS_KEY || '';
 const FB_SECRET_KEY = process.env.FILEBASE_SECRET_KEY || '';
 const FB_BUCKET = process.env.FILEBASE_BUCKET || '';
-const FB_ENDPOINT = (process.env.FILEBASE_ENDPOINT || 'https://s3.filebase.com').replace(/\/$/, '');
+// Filebaseには2つのS3エンドポイントがある (現行: s3.filebase.io / 旧: s3.filebase.com)。
+// コンソールで見えているバケットでも、片方のエンドポイントでは NoSuchBucket になることが
+// あるため、両方を候補に持ち、成功した方を以降使い続ける。FILEBASE_ENDPOINT は
+// カンマ区切りで複数指定も可 (指定分が優先候補になる)。
+const FB_ENDPOINTS = [...new Set(
+  (process.env.FILEBASE_ENDPOINT || 'https://s3.filebase.io')
+    .split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean)
+    .concat(['https://s3.filebase.io', 'https://s3.filebase.com'])
+)];
+const FB_ENDPOINT = FB_ENDPOINTS[0];
+let fbActiveEndpoint = FB_ENDPOINTS[0];
 const FB_REGION = process.env.FILEBASE_REGION || 'us-east-1';
 const HAS_FILEBASE = Boolean(FB_ACCESS_KEY && FB_SECRET_KEY && FB_BUCKET);
 
@@ -351,9 +361,9 @@ function fbDateParts() {
 }
 
 /** FilebaseバケットへオブジェクトをPUTする (AWS Signature V4) */
-async function filebasePutObject(key, buffer, contentType) {
+async function filebasePutObject(key, buffer, contentType, endpoint = fbActiveEndpoint) {
   if (!HAS_FILEBASE) return null;
-  const host = new URL(FB_ENDPOINT).host;
+  const host = new URL(endpoint).host;
   const payloadHash = crypto.createHash('sha256').update(buffer).digest('hex');
   const { dateStamp, amzDate } = fbDateParts();
   const canonicalUri = `/${FB_BUCKET}/${key.split('/').map(encodeURIComponent).join('/')}`;
@@ -365,7 +375,7 @@ async function filebasePutObject(key, buffer, contentType) {
     crypto.createHash('sha256').update(canonicalRequest, 'utf8').digest('hex')].join('\n');
   const signature = crypto.createHmac('sha256', fbSigningKey(dateStamp)).update(stringToSign, 'utf8').digest('hex');
   const authorization = `AWS4-HMAC-SHA256 Credential=${FB_ACCESS_KEY}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  const res = await fetch(`${FB_ENDPOINT}${canonicalUri}`, {
+  const res = await fetch(`${endpoint}${canonicalUri}`, {
     method: 'PUT',
     headers: {
       'Content-Type': contentType,
@@ -380,9 +390,9 @@ async function filebasePutObject(key, buffer, contentType) {
 }
 
 /** 署名付きGET URL (既定7日間有効)。先生が後からカードを開くために使う */
-function filebasePresignedGetUrl(key, expiresSec = 7 * 24 * 3600) {
+function filebasePresignedGetUrl(key, expiresSec = 7 * 24 * 3600, endpoint = fbActiveEndpoint) {
   if (!HAS_FILEBASE) return null;
-  const host = new URL(FB_ENDPOINT).host;
+  const host = new URL(endpoint).host;
   const { dateStamp, amzDate } = fbDateParts();
   const scope = `${dateStamp}/${FB_REGION}/s3/aws4_request`;
   const canonicalUri = `/${FB_BUCKET}/${key.split('/').map(encodeURIComponent).join('/')}`;
@@ -399,7 +409,7 @@ function filebasePresignedGetUrl(key, expiresSec = 7 * 24 * 3600) {
   const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope,
     crypto.createHash('sha256').update(canonicalRequest, 'utf8').digest('hex')].join('\n');
   const signature = crypto.createHmac('sha256', fbSigningKey(dateStamp)).update(stringToSign, 'utf8').digest('hex');
-  return `${FB_ENDPOINT}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+  return `${endpoint}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
 }
 
 /* ------------------------- 管理画面用: 動作ログと再試行 ------------------------- */
@@ -411,28 +421,70 @@ function logAdmin(kind, detail) {
   console.log(`[admin-log] ${kind}: ${detail}`);
 }
 
-/** Filebase PUT を1回だけリトライする。バケットが無い場合は自動作成も試みる */
+/**
+ * Filebase PUT の実行ラッパー。
+ * - 候補エンドポイントを順に試し、成功したエンドポイントを以降の既定にする
+ * - NoSuchBucket のときは、そのエンドポイントでバケット自動作成を試してから再PUTする
+ * - その他のエラーは少し待って1回リトライする
+ */
 async function filebasePutWithRetry(key, buffer, contentType) {
-  try {
-    return await filebasePutObject(key, buffer, contentType);
-  } catch (err) {
-    if (String(err.message).includes('NoSuchBucket')) {
-      logAdmin('filebase-nosuchbucket', `バケット ${FB_BUCKET} が存在しないため自動作成を試行`);
-      await filebaseEnsureBucket();
-      return filebasePutObject(key, buffer, contentType);
+  const endpointsToTry = [fbActiveEndpoint, ...FB_ENDPOINTS.filter((e) => e !== fbActiveEndpoint)];
+  let lastErr = null;
+  for (const endpoint of endpointsToTry) {
+    try {
+      const result = await filebasePutObject(key, buffer, contentType, endpoint);
+      if (fbActiveEndpoint !== endpoint) {
+        fbActiveEndpoint = endpoint;
+        logAdmin('filebase-endpoint', `使用エンドポイントを ${endpoint} に切り替えました`);
+      }
+      return result;
+    } catch (err) {
+      lastErr = err;
+      if (String(err.message).includes('NoSuchBucket')) {
+        logAdmin('filebase-nosuchbucket', `${endpoint} ではバケット ${FB_BUCKET} が見つからないため自動作成を試行`);
+        try {
+          await filebaseEnsureBucket(endpoint);
+          const result = await filebasePutObject(key, buffer, contentType, endpoint);
+          if (fbActiveEndpoint !== endpoint) {
+            fbActiveEndpoint = endpoint;
+            logAdmin('filebase-endpoint', `使用エンドポイントを ${endpoint} に切り替えました`);
+          }
+          return result;
+        } catch (err2) {
+          lastErr = err2;
+        }
+      } else {
+        logAdmin('filebase-retry', `${key} @${endpoint}: ${err.message}`);
+        await new Promise((r) => setTimeout(r, 900));
+        try {
+          const result = await filebasePutObject(key, buffer, contentType, endpoint);
+          if (fbActiveEndpoint !== endpoint) fbActiveEndpoint = endpoint;
+          return result;
+        } catch (err2) {
+          lastErr = err2;
+        }
+      }
     }
-    logAdmin('filebase-retry', `${key}: ${err.message}`);
-    await new Promise((r) => setTimeout(r, 900));
-    return filebasePutObject(key, buffer, contentType);
   }
+  throw lastErr || new Error('filebase put failed');
 }
 
-/** バケット自体への署名付きリクエスト (HEAD / CreateBucket 用) */
-async function filebaseBucketRequest(method) {
-  const host = new URL(FB_ENDPOINT).host;
+/**
+ * バケット自体への署名付きリクエスト (HEAD / CreateBucket 用)。
+ * style='path': https://endpoint/<bucket> / style='virtual': https://<bucket>.endpoint/
+ * Filebaseの実環境ではパス形式のCreateBucketが NoSuchBucket を返すケースがあるため、
+ * バーチャルホスト形式もフォールバックとして用意する (公式SDKの既定はこちら)。
+ */
+async function filebaseBucketRequest(method, style = 'path', endpoint = fbActiveEndpoint) {
+  const endpointUrl = new URL(endpoint);
+  const isVirtual = style === 'virtual';
+  const host = isVirtual ? `${FB_BUCKET}.${endpointUrl.host}` : endpointUrl.host;
+  const url = isVirtual
+    ? `${endpointUrl.protocol}//${FB_BUCKET}.${endpointUrl.host}/`
+    : `${endpoint}/${FB_BUCKET}`;
+  const canonicalUri = isVirtual ? '/' : `/${FB_BUCKET}`;
   const payloadHash = crypto.createHash('sha256').update(Buffer.alloc(0)).digest('hex');
   const { dateStamp, amzDate } = fbDateParts();
-  const canonicalUri = `/${FB_BUCKET}`;
   const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
   const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
   const canonicalRequest = [method, canonicalUri, '', canonicalHeaders, signedHeaders, payloadHash].join('\n');
@@ -441,7 +493,7 @@ async function filebaseBucketRequest(method) {
     crypto.createHash('sha256').update(canonicalRequest, 'utf8').digest('hex')].join('\n');
   const signature = crypto.createHmac('sha256', fbSigningKey(dateStamp)).update(stringToSign, 'utf8').digest('hex');
   const authorization = `AWS4-HMAC-SHA256 Credential=${FB_ACCESS_KEY}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  return fetch(`${FB_ENDPOINT}${canonicalUri}`, {
+  return fetch(url, {
     method,
     headers: {
       'x-amz-content-sha256': payloadHash,
@@ -451,25 +503,36 @@ async function filebaseBucketRequest(method) {
   });
 }
 
-let bucketEnsured = false;
-async function filebaseEnsureBucket() {
-  if (bucketEnsured) return;
-  const head = await filebaseBucketRequest('HEAD');
+const bucketEnsuredEndpoints = new Set();
+async function filebaseEnsureBucket(endpoint = fbActiveEndpoint) {
+  if (bucketEnsuredEndpoints.has(endpoint)) return;
+  const head = await filebaseBucketRequest('HEAD', 'path', endpoint);
   if (head.status === 200) {
-    bucketEnsured = true;
+    bucketEnsuredEndpoints.add(endpoint);
     return;
   }
   if (head.status === 404) {
-    const put = await filebaseBucketRequest('PUT');
-    if (put.ok) {
-      logAdmin('filebase-bucket-created', `バケット ${FB_BUCKET} を自動作成しました`);
-      bucketEnsured = true;
-      return;
+    // パス形式 → バーチャルホスト形式の順に作成を試す
+    let lastErr = null;
+    for (const style of ['path', 'virtual']) {
+      try {
+        const put = await filebaseBucketRequest('PUT', style, endpoint);
+        if (put.ok) {
+          logAdmin('filebase-bucket-created', `バケット ${FB_BUCKET} を自動作成しました (${style}形式 @${endpoint})`);
+          bucketEnsuredEndpoints.add(endpoint);
+          return;
+        }
+        const text = await put.text().catch(() => '');
+        lastErr = new Error(`bucket create (${style}) status ${put.status}: ${text.slice(0, 160)}`);
+        logAdmin('filebase-bucket-create-failed', lastErr.message);
+      } catch (err) {
+        lastErr = err;
+        logAdmin('filebase-bucket-create-failed', `${style}: ${err.message}`);
+      }
     }
-    const text = await put.text().catch(() => '');
-    throw new Error(`bucket create status ${put.status}: ${text.slice(0, 160)}`);
+    throw lastErr || new Error('bucket create failed');
   }
-  bucketEnsured = true; // その他の状態では通常PUT側のエラーに任せる
+  bucketEnsuredEndpoints.add(endpoint); // その他の状態では通常PUT側のエラーに任せる
 }
 
 function dataUrlToBuffer(dataUrl) {
@@ -759,7 +822,8 @@ app.get('/api/admin/status', (req, res) => {
     cloudflareModel: CF_AI_MODEL,
     hasFilebase: HAS_FILEBASE,
     filebaseBucket: HAS_FILEBASE ? FB_BUCKET : null,
-    filebaseEndpoint: FB_ENDPOINT,
+    filebaseEndpoint: fbActiveEndpoint,
+    filebaseEndpoints: FB_ENDPOINTS,
     storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
     imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : GEMINI_API_KEY ? 'gemini-image' : 'fallback-canvas',
     cardCount: cards.length,
