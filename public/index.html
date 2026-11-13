@@ -381,6 +381,20 @@
             </div>
           </div>
 
+          <!-- 状態B': 生成エラー (エラーコードを表示し、カードは作らない) -->
+          <div id="stage-error" class="hidden relative z-10 flex-col items-center justify-center">
+            <div class="w-64 md:w-80 rounded-2xl border-2 border-red-500 bg-slate-950/90 overflow-hidden shadow-2xl shadow-red-500/30 flex flex-col items-center justify-center p-6 text-center">
+              <div class="text-5xl mb-3">⚠️</div>
+              <p class="font-display font-black text-sm tracking-widest text-red-400">生成に失敗しました</p>
+              <p class="text-[11px] text-slate-400 mt-3">エラーコード</p>
+              <p id="error-code" class="font-display font-black text-4xl tracking-widest text-white">E102</p>
+              <p id="error-message" class="text-xs text-slate-200 mt-2"></p>
+              <p id="error-detail" class="text-[10px] text-slate-500 mt-1 break-all"></p>
+              <button id="btn-error-retry" type="button" class="mt-4 w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-md transition active:scale-95">もう一度ためす</button>
+              <button id="btn-error-reset" type="button" class="mt-2 w-full py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">最初からやり直す</button>
+            </div>
+          </div>
+
           <!-- 状態C: 完成したトレーディングカード (3Dチルト＆ホログラム) -->
           <div id="stage-completed" class="hidden relative z-10 h-full w-full flex items-center justify-center p-1">
             <div id="tilt-wrapper" class="card-3d-wrapper h-full max-h-full flex items-center justify-center cursor-grab active:cursor-grabbing">
@@ -1855,40 +1869,68 @@
       /**
        * AIカード生成＆高精細Canvas合成・発表処理
        */
+      /**
+       * 生成エラーをエラーコード付きで表示する。失敗したときはカードを作らない。
+       * E101: カード設定の生成失敗 (Gemini) / E102: 画像生成の失敗 / E103: サーバー接続不可
+       */
+      function showGenerateError(genError) {
+        document.getElementById('stage-placeholder').classList.add('hidden');
+        document.getElementById('stage-completed').classList.add('hidden');
+        document.getElementById('stage-forging').classList.add('hidden');
+        const errEl = document.getElementById('stage-error');
+        document.getElementById('error-code').textContent = genError.code || 'E100';
+        document.getElementById('error-message').textContent = genError.message || '生成に失敗しました';
+        document.getElementById('error-detail').textContent = genError.detail || '';
+        errEl.classList.remove('hidden');
+        errEl.classList.add('flex');
+        playSound('pop');
+        appendChatMessage(
+          'mc',
+          `ごめんなさい、生成に失敗しちゃいました…💦<br>スタッフの人にこのエラーコードを教えてください：<strong class="text-red-300">${escapeHtml(genError.code || 'E100')}</strong>`
+        );
+        document.getElementById('btn-error-retry').onclick = () => { generateAndRevealCard(); };
+        document.getElementById('btn-error-reset').onclick = () => { location.reload(); };
+      }
+
       async function generateAndRevealCard() {
         playSound('forge');
         document.getElementById('stage-placeholder').classList.add('hidden');
         document.getElementById('stage-completed').classList.add('hidden');
+        const errEl0 = document.getElementById('stage-error');
+        errEl0.classList.add('hidden');
+        errEl0.classList.remove('flex');
         document.getElementById('stage-forging').classList.remove('hidden');
 
         const { role, features, styleAndBg } = state.answers;
         let generatedMeta = null;
+        let genError = null;
 
-        // 1. サーバー経由で Gemini API 呼び出しを試行
-        if (state.serverAvailable) {
-          try {
-            const res = await fetch('/api/generate-card', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ role, features, styleAndBg })
-            });
-            if (res.ok) {
-              const data = await res.json();
-              if (data.ok && !data.fallback && data.cardData) {
-                generatedMeta = data.cardData;
-              }
-            }
-          } catch (err) {
-            console.warn('Gemini API呼び出しフォールバック:', err.message);
+        // サーバー経由で生成する。失敗したら簡易カードでごまかさず、エラーコードを出して止める。
+        try {
+          const res = await fetch('/api/generate-card', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ role, features, styleAndBg })
+          });
+          const data = await res.json().catch(() => null);
+          if (!res.ok || !data || data.ok === false) {
+            genError = {
+              code: (data && data.errorCode) || 'E100',
+              message: (data && data.error) || `サーバーエラー (HTTP ${res.status})`,
+              detail: (data && data.detail) || ''
+            };
+          } else if (!data.cardData || !data.cardData.imageDataUrl) {
+            genError = { code: 'E102', message: '画像生成に失敗しました', detail: '画像データが返ってきませんでした' };
+          } else {
+            generatedMeta = data.cardData;
           }
+        } catch (err) {
+          genError = { code: 'E103', message: 'サーバーに接続できませんでした', detail: err.message };
         }
 
-        // 2. フォールバック用ローカル設定生成（API未設定時・オフライン時でも必ず豪華に完成）
-        if (!generatedMeta) {
-          await new Promise((r) => setTimeout(r, 1100));
-          const rarity = evaluateCardRarity(role, features, styleAndBg);
-          const rarityInfo = RARITY_CONFIG[rarity];
-          generatedMeta = buildFallbackCardMetadata(role, features, styleAndBg, rarity, rarityInfo.code);
+        if (genError) {
+          showGenerateError(genError);
+          return;
         }
 
         // カードオブジェクト組み立て
@@ -2229,6 +2271,8 @@
         emptyEl.classList.remove('flex');
         viewportEl.classList.remove('hidden');
 
+        // 組み立て途中が「途中から流れている」ように見えないよう、完成するまで隠す
+        track.style.visibility = 'hidden';
         track.innerHTML = '';
         track.style.animation = '';
         track.style.width = '';
@@ -2304,6 +2348,24 @@
           const nextSetFirst = track.children[cards.length];
           const shift = nextSetFirst.offsetLeft - first.offsetLeft;
           if (shift > 0) track.style.setProperty('--loop-shift', `-${shift}px`);
+        }
+
+        // 画面に入った瞬間から、必ず最初 (1枚目) から流れ始めるように
+        // アニメーションを先頭に巻き戻してから表示する。
+        track.style.animation = 'none';
+        void track.offsetWidth;
+        track.style.animation = '';
+        track.style.visibility = '';
+
+        // 初回だけ、カードの列が右側から流れ込んでくる入場演出を付ける
+        if (!state.showcaseIntroPlayed) {
+          state.showcaseIntroPlayed = true;
+          track.style.animationPlayState = 'paused';
+          const intro = track.animate(
+            [{ transform: `translateX(${window.innerWidth}px)` }, { transform: 'translateX(0px)' }],
+            { duration: 1300, easing: 'cubic-bezier(.22,.8,.36,1)' }
+          );
+          intro.onfinish = () => { track.style.animationPlayState = ''; };
         }
       }
 

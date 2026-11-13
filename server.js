@@ -634,6 +634,7 @@ app.post('/api/generate-card', async (req, res) => {
   let configFromAi = false;
   let aiImagePrompt = '';
 
+  let geminiError = GEMINI_API_KEY ? '' : 'GEMINI_API_KEY が設定されていません';
   if (GEMINI_API_KEY) {
     try {
       const ai = await geminiTextConfig(role, features, styleAndBg, rarity);
@@ -647,12 +648,24 @@ app.post('/api/generate-card', async (req, res) => {
           profile: String(ai.profile || '').slice(0, 60),
           badge: String(ai.badge || 'STAR').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10) || 'STAR',
         };
+      } else {
+        geminiError = geminiError || 'Geminiが設定を返しませんでした（全モデル失敗）';
       }
     } catch (err) {
+      geminiError = err.message;
       console.error('gemini text error:', err.message);
     }
   }
-  if (!config) config = fallbackConfig(role, features, rarity);
+  // 生成失敗時は簡易カードでごまかさず、エラーコードを返して止める (E101: 設定生成の失敗)
+  if (!config) {
+    logAdmin('error', `generate-failed code=E101 detail=${geminiError}`);
+    return res.status(502).json({
+      ok: false,
+      errorCode: 'E101',
+      error: 'カード設定の生成に失敗しました（Gemini）',
+      detail: geminiError,
+    });
+  }
 
   // Geminiのプロンプトがあればそれをそのまま画像生成APIへ送る。無ければ回答から組み立てる。
   const imagePrompt = aiImagePrompt
@@ -663,12 +676,16 @@ app.post('/api/generate-card', async (req, res) => {
   console.log(`[generate] image prompt via ${aiImagePrompt ? 'gemini' : 'template'} -> ${imagePrompt.slice(0, 120)}...`);
 
   let image = null;
-  let imageProvider = 'fallback-canvas';
+  let imageProvider = 'none';
+  let cfError = CF_ACCOUNT_ID && CF_API_TOKEN ? '' : 'Cloudflare未設定';
+  let geminiImageError = '';
   if (CF_ACCOUNT_ID && CF_API_TOKEN) {
     try {
       image = await cloudflareImage(imagePrompt);
       if (image) imageProvider = 'cloudflare-workers-ai';
+      else cfError = 'Cloudflareが画像を返しませんでした';
     } catch (err) {
+      cfError = err.message;
       console.error('cloudflare image error:', err.message);
     }
   }
@@ -676,9 +693,22 @@ app.post('/api/generate-card', async (req, res) => {
     try {
       image = await geminiImage(imagePrompt);
       if (image) imageProvider = 'gemini-image';
+      else geminiImageError = 'Geminiが画像を返しませんでした';
     } catch (err) {
+      geminiImageError = err.message;
       console.error('gemini image error:', err.message);
     }
+  }
+  // 画像が作れなかったらカードは作らず、エラーコードを返す (E102: 画像生成の失敗)
+  if (!image) {
+    const detail = `Cloudflare: ${cfError || '不明'} / Gemini画像: ${geminiImageError || '未実行'}`;
+    logAdmin('error', `generate-failed code=E102 detail=${detail}`);
+    return res.status(502).json({
+      ok: false,
+      errorCode: 'E102',
+      error: '画像生成に失敗しました',
+      detail,
+    });
   }
 
   logAdmin('generate', `provider=${imageProvider} prompt=${aiImagePrompt ? 'gemini' : 'template'} rarity=${rarity} name=${config.name}`);
@@ -695,9 +725,8 @@ app.post('/api/generate-card', async (req, res) => {
 
   res.json({
     ok: true,
-    // AI（Cloudflare画像 or Gemini）が実際に使えた場合のみ false。どちらも無い場合は
-    // フロント側のローカル生成に任せるため true を返す。
-    fallback: !(configFromAi || image),
+    // 生成に失敗した場合は上でエラーコードを返して止まるため、成功時は常に false。
+    fallback: false,
     cardData,
     ...cardData,
     image,
