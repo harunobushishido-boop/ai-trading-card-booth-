@@ -411,15 +411,65 @@ function logAdmin(kind, detail) {
   console.log(`[admin-log] ${kind}: ${detail}`);
 }
 
-/** Filebase PUT を1回だけリトライする */
+/** Filebase PUT を1回だけリトライする。バケットが無い場合は自動作成も試みる */
 async function filebasePutWithRetry(key, buffer, contentType) {
   try {
     return await filebasePutObject(key, buffer, contentType);
   } catch (err) {
+    if (String(err.message).includes('NoSuchBucket')) {
+      logAdmin('filebase-nosuchbucket', `バケット ${FB_BUCKET} が存在しないため自動作成を試行`);
+      await filebaseEnsureBucket();
+      return filebasePutObject(key, buffer, contentType);
+    }
     logAdmin('filebase-retry', `${key}: ${err.message}`);
     await new Promise((r) => setTimeout(r, 900));
     return filebasePutObject(key, buffer, contentType);
   }
+}
+
+/** バケット自体への署名付きリクエスト (HEAD / CreateBucket 用) */
+async function filebaseBucketRequest(method) {
+  const host = new URL(FB_ENDPOINT).host;
+  const payloadHash = crypto.createHash('sha256').update(Buffer.alloc(0)).digest('hex');
+  const { dateStamp, amzDate } = fbDateParts();
+  const canonicalUri = `/${FB_BUCKET}`;
+  const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+  const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+  const canonicalRequest = [method, canonicalUri, '', canonicalHeaders, signedHeaders, payloadHash].join('\n');
+  const scope = `${dateStamp}/${FB_REGION}/s3/aws4_request`;
+  const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope,
+    crypto.createHash('sha256').update(canonicalRequest, 'utf8').digest('hex')].join('\n');
+  const signature = crypto.createHmac('sha256', fbSigningKey(dateStamp)).update(stringToSign, 'utf8').digest('hex');
+  const authorization = `AWS4-HMAC-SHA256 Credential=${FB_ACCESS_KEY}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+  return fetch(`${FB_ENDPOINT}${canonicalUri}`, {
+    method,
+    headers: {
+      'x-amz-content-sha256': payloadHash,
+      'x-amz-date': amzDate,
+      Authorization: authorization,
+    },
+  });
+}
+
+let bucketEnsured = false;
+async function filebaseEnsureBucket() {
+  if (bucketEnsured) return;
+  const head = await filebaseBucketRequest('HEAD');
+  if (head.status === 200) {
+    bucketEnsured = true;
+    return;
+  }
+  if (head.status === 404) {
+    const put = await filebaseBucketRequest('PUT');
+    if (put.ok) {
+      logAdmin('filebase-bucket-created', `バケット ${FB_BUCKET} を自動作成しました`);
+      bucketEnsured = true;
+      return;
+    }
+    const text = await put.text().catch(() => '');
+    throw new Error(`bucket create status ${put.status}: ${text.slice(0, 160)}`);
+  }
+  bucketEnsured = true; // その他の状態では通常PUT側のエラーに任せる
 }
 
 function dataUrlToBuffer(dataUrl) {
