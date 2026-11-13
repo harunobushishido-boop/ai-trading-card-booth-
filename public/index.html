@@ -320,6 +320,10 @@
             <input id="user-input" type="text" autocomplete="off" maxlength="80"
               placeholder="ここに入力するか、上の候補をタップ！"
               class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-slate-900 border border-cyan-500/40 focus:border-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/25 text-sm text-white placeholder-slate-500" />
+            <button id="btn-mic" type="button" title="音声で入力（送信はされません）"
+              class="px-3 py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-lg transition active:scale-95 shrink-0 flex items-center gap-1">
+              <span id="mic-icon">🎤</span>
+            </button>
             <button id="btn-send" type="submit"
               class="px-4 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-white shadow-lg shadow-cyan-500/25 transition active:scale-95 shrink-0 flex items-center gap-1">
               <span>決定</span>
@@ -437,9 +441,9 @@
             <span>🖼️ 画像を再生成</span>
           </button>
 
-          <button id="btn-download-card" type="button" disabled
-            class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 disabled:opacity-40 disabled:pointer-events-none text-slate-950 shadow-lg shadow-cyan-500/25 transition active:scale-95 flex items-center gap-1.5">
-            <span>☁️ ストレージに保存</span>
+          <button id="btn-remove-card" type="button" disabled
+            class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-rose-500/25 transition active:scale-95 flex items-center gap-1.5">
+            <span>🗑️ 展示から取り消す</span>
           </button>
         </div>
       </section>
@@ -1754,7 +1758,7 @@
         document.getElementById('stage-completed').classList.add('hidden');
 
         document.getElementById('btn-zoom-photo').disabled = true;
-        document.getElementById('btn-download-card').disabled = true;
+        document.getElementById('btn-remove-card').disabled = true;
         document.getElementById('btn-regen-image').disabled = true;
 
         appendChatMessage(
@@ -1982,7 +1986,7 @@
         document.getElementById('stage-forging').classList.add('hidden');
         document.getElementById('stage-completed').classList.remove('hidden');
         document.getElementById('btn-zoom-photo').disabled = false;
-        document.getElementById('btn-download-card').disabled = false;
+        document.getElementById('btn-remove-card').disabled = false;
         document.getElementById('btn-regen-image').disabled = false;
 
         playSound('fanfare', cardObj.rarity);
@@ -2436,6 +2440,68 @@
         );
 
         // フォーム送信
+        // 音声入力: 認識した文字は入力欄に入れるだけ。送信は絶対に自動でしない
+        // (確定しても、内容を見てから「決定」ボタンを押すまで送られない)
+        (function setupVoiceInput() {
+          const micBtn = document.getElementById('btn-mic');
+          const micIcon = document.getElementById('mic-icon');
+          const inputEl = document.getElementById('user-input');
+          if (!micBtn || !inputEl) return;
+          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if (!SR) {
+            micBtn.disabled = true;
+            micBtn.title = 'この端末・ブラウザでは音声入力が使えません';
+            micBtn.classList.add('opacity-40');
+            return;
+          }
+          let recognition = null;
+          let listening = false;
+          const stopUI = () => {
+            listening = false;
+            micIcon.textContent = '🎤';
+            micBtn.classList.remove('bg-red-600', 'animate-pulse');
+            micBtn.classList.add('bg-slate-800');
+          };
+          micBtn.addEventListener('click', () => {
+            if (listening) {
+              if (recognition) recognition.stop();
+              return;
+            }
+            recognition = new SR();
+            recognition.lang = 'ja-JP';
+            recognition.interimResults = true;
+            recognition.continuous = false;
+            recognition.onresult = (event) => {
+              let transcript = '';
+              for (const result of event.results) {
+                transcript += result[0].transcript;
+              }
+              // 入力欄に反映するだけ (送信しない)
+              inputEl.value = transcript.slice(0, 80);
+            };
+            recognition.onend = stopUI;
+            recognition.onerror = (event) => {
+              stopUI();
+              if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                showToast('マイクの使用が許可されていません。ブラウザの設定でマイクを許可してください', 'error');
+              } else if (event.error === 'no-speech') {
+                showToast('声が聞き取れませんでした。もう一度お試しください', 'error');
+              }
+            };
+            try {
+              recognition.start();
+              listening = true;
+              micIcon.textContent = '⏹️';
+              micBtn.classList.remove('bg-slate-800');
+              micBtn.classList.add('bg-red-600', 'animate-pulse');
+              inputEl.placeholder = '聞き取り中… 話してください';
+              setTimeout(() => { inputEl.placeholder = 'ここに入力するか、上の候補をタップ！'; }, 6000);
+            } catch (err) {
+              stopUI();
+            }
+          });
+        })();
+
         document.getElementById('chat-form').addEventListener('submit', (e) => {
           e.preventDefault();
           const val = document.getElementById('user-input').value.trim();
@@ -2527,10 +2593,40 @@
           openPhotoModal(state.currentCard);
         });
 
-        // ストレージに保存ボタン
-        document.getElementById('btn-download-card').addEventListener('click', () => {
-          playSound('pop');
-          saveCardPngToStorage(state.currentCard);
+        // 展示から取り消すボタン: 完成直後だけ押せる。
+        // 「次のカードを作る」を押すとセッションが切り替わり、もう取り消せない。
+        document.getElementById('btn-remove-card').addEventListener('click', async () => {
+          const card = state.currentCard;
+          if (!card) return;
+          const btn = document.getElementById('btn-remove-card');
+          if (!btn.dataset.armed) {
+            btn.dataset.armed = '1';
+            btn.innerHTML = '<span>⚠️ 本当に取り消す？もう一度タップ</span>';
+            setTimeout(() => {
+              delete btn.dataset.armed;
+              btn.innerHTML = '<span>🗑️ 展示から取り消す</span>';
+            }, 3000);
+            return;
+          }
+          delete btn.dataset.armed;
+          btn.disabled = true;
+          btn.innerHTML = '<span>⏳ 取り消し中…</span>';
+          try {
+            const res = await fetch('/api/cards/remove', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: card.id })
+            });
+            const data = await res.json().catch(() => null);
+            if (!res.ok || !data || !data.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+            showToast('カードを取り消しました。展示からも消えました', 'success');
+            playSound('pop');
+            startNewBoothSession();
+          } catch (err) {
+            showToast(`取り消しに失敗しました: ${err.message}`, 'error');
+            btn.disabled = false;
+            btn.innerHTML = '<span>🗑️ 展示から取り消す</span>';
+          }
         });
 
         // 初回セッション開始

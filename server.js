@@ -37,8 +37,12 @@ const CF_API_BASE = process.env.CLOUDFLARE_API_BASE || 'https://api.cloudflare.c
 // Pollinations: キー不要の画像生成API (制限時の切替先)。無料登録トークンがあれば制限が緩みロゴも消える
 const POLLINATIONS_BASE = process.env.POLLINATIONS_API_BASE || 'https://image.pollinations.ai';
 const POLLINATIONS_TOKEN = process.env.POLLINATIONS_TOKEN || '';
-// 画像生成APIの試行順 (環境変数 IMAGE_PROVIDER_ORDER で変更可: cloudflare / pollinations / gemini)
-const IMAGE_PROVIDER_ORDER = (process.env.IMAGE_PROVIDER_ORDER || 'cloudflare,pollinations,gemini')
+// AI Horde: ボランティアGPUの無制限無料生成 (匿名キーは512px・順番待ちあり)
+const HORDE_API_KEY = process.env.HORDE_API_KEY || '0000000000';
+const HORDE_API_BASE = process.env.HORDE_API_BASE || 'https://stablehorde.net';
+const HORDE_MAX_WAIT_MS = Number(process.env.HORDE_MAX_WAIT_MS) || 150000;
+// 画像生成APIの試行順 (環境変数 IMAGE_PROVIDER_ORDER で変更可: cloudflare / pollinations / horde / gemini)
+const IMAGE_PROVIDER_ORDER = (process.env.IMAGE_PROVIDER_ORDER || 'cloudflare,pollinations,horde,gemini')
   .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 
 // Filebase (S3互換ストレージ)。学校利用向け: スマホ撮影・ダウンロードの代わりに
@@ -383,12 +387,58 @@ async function pollinationsImage(imagePrompt) {
 }
 
 /**
+ * AI Horde で画像生成する (無制限無料・ボランティアGPU方式)。
+ * 非同期キュー方式: 送信 → 完了をポーリング → 画像URLを取得する。
+ * 匿名キーは最大512x512、混雑時は順番待ちが長い (実測で約1〜2分)。
+ */
+async function hordeImage(imagePrompt) {
+  const headers = { apikey: HORDE_API_KEY, 'Content-Type': 'application/json', 'Client-Agent': 'ai-trading-card-booth:1.0' };
+  const submit = await fetch(`${HORDE_API_BASE}/api/v2/generate/async`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      prompt: imagePrompt.slice(0, 900),
+      params: { width: 512, height: 512, steps: 20, sampler_name: 'k_euler_a', cfg_scale: 7 },
+      nsfw: false,
+      censor_nsfw: true,
+      models: ['stable_diffusion'],
+      r2: true,
+    }),
+  });
+  if (!submit.ok) throw new Error(`horde submit status ${submit.status}`);
+  const { id } = await submit.json();
+  if (!id) throw new Error('horde: no job id');
+  const deadline = Date.now() + HORDE_MAX_WAIT_MS;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 5000));
+    const chkRes = await fetch(`${HORDE_API_BASE}/api/v2/generate/check/${id}`, { headers: { 'Client-Agent': 'ai-trading-card-booth:1.0' } });
+    if (!chkRes.ok) throw new Error(`horde check status ${chkRes.status}`);
+    const chk = await chkRes.json();
+    if (chk.faulted) throw new Error('horde job faulted');
+    if (chk.done) break;
+    if (Date.now() > deadline) throw new Error(`horde timeout (${Math.round(HORDE_MAX_WAIT_MS / 1000)}s)`);
+  }
+  const stRes = await fetch(`${HORDE_API_BASE}/api/v2/generate/status/${id}`, { headers: { 'Client-Agent': 'ai-trading-card-booth:1.0' } });
+  if (!stRes.ok) throw new Error(`horde status status ${stRes.status}`);
+  const st = await stRes.json();
+  const imgUrl = st && st.generations && st.generations[0] && st.generations[0].img;
+  if (!imgUrl) throw new Error('horde: no image in status');
+  if (imgUrl.startsWith('data:')) return imgUrl;
+  const imgRes = await fetch(imgUrl);
+  if (!imgRes.ok) throw new Error(`horde image fetch status ${imgRes.status}`);
+  const contentType = (imgRes.headers.get('content-type') || 'image/webp').split(';')[0];
+  const buf = Buffer.from(await imgRes.arrayBuffer());
+  if (buf.length < 5000) throw new Error('horde image too small');
+  return `data:${contentType};base64,${buf.toString('base64')}`;
+}
+
+/**
  * 画像生成APIを IMAGE_PROVIDER_ORDER の順に試し、最初に成功したものを返す。
  * 制限 (429等) や障害で1つがダメでも、次のAPIへ自動で切り替わる。
  * 戻り値: { image, provider, errors: { cloudflare, pollinations, gemini } }
  */
 async function generateImageWithFallbacks(imagePrompt) {
-  const errors = { cloudflare: '', pollinations: '', gemini: '' };
+  const errors = { cloudflare: '', pollinations: '', horde: '', gemini: '' };
   for (const provider of IMAGE_PROVIDER_ORDER) {
     try {
       if (provider === 'cloudflare') {
@@ -400,6 +450,10 @@ async function generateImageWithFallbacks(imagePrompt) {
         const image = await pollinationsImage(imagePrompt);
         if (image) return { image, provider: 'pollinations', errors };
         errors.pollinations = 'Pollinationsが画像を返しませんでした';
+      } else if (provider === 'horde') {
+        const image = await hordeImage(imagePrompt);
+        if (image) return { image, provider: 'ai-horde', errors };
+        errors.horde = 'Hordeが画像を返しませんでした';
       } else if (provider === 'gemini') {
         if (!GEMINI_API_KEY) { errors.gemini = 'Gemini未設定'; continue; }
         const image = await geminiImage(imagePrompt);
@@ -409,6 +463,7 @@ async function generateImageWithFallbacks(imagePrompt) {
     } catch (err) {
       if (provider === 'cloudflare') errors.cloudflare = err.message;
       else if (provider === 'pollinations') errors.pollinations = err.message;
+      else if (provider === 'horde') errors.horde = err.message;
       else if (provider === 'gemini') errors.gemini = err.message;
       console.error(`image provider ${provider} error:`, err.message);
     }
@@ -417,7 +472,7 @@ async function generateImageWithFallbacks(imagePrompt) {
 }
 
 function imageErrorsDetail(errors) {
-  return `Cloudflare: ${errors.cloudflare || '未実行'} / Pollinations: ${errors.pollinations || '未実行'} / Gemini画像: ${errors.gemini || '未実行'}`;
+  return `Cloudflare: ${errors.cloudflare || '未実行'} / Pollinations: ${errors.pollinations || '未実行'} / Horde: ${errors.horde || '未実行'} / Gemini画像: ${errors.gemini || '未実行'}`;
 }
 
 /* ------------------------------ Filebase (S3互換) ------------------------------ */
@@ -873,6 +928,24 @@ app.post('/api/cards', async (req, res) => {
   }
   saveCards(cards);
   res.status(201).json({ card, cards, removedSampleId });
+});
+
+/**
+ * 作ったカードを取り消す: 一覧と展示から外し、Filebaseの保存PNGも消す。
+ * 「次のカードを作る」を押した後は画面側で currentCard が消えるため取り消せない。
+ */
+app.post('/api/cards/remove', async (req, res) => {
+  const id = String((req.body && req.body.id) || '');
+  const idx = cards.findIndex((c) => c.id === id);
+  if (idx < 0) return res.status(404).json({ ok: false, error: 'card not found' });
+  const [removed] = cards.splice(idx, 1);
+  saveCards(cards);
+  const fb = HAS_FILEBASE ? await deleteFilebaseObjectsForCards([removed]) : { deleted: 0, attempted: 0 };
+  if (removed.imageFile) {
+    try { fs.unlinkSync(removed.imageFile); } catch (e) { /* 既に無ければ無視 */ }
+  }
+  logAdmin('info', `card-removed id=${removed.id} name=${removed.name} filebaseDeleted=${fb.deleted}/${fb.attempted}`);
+  res.json({ ok: true, removedId: removed.id, cards, filebaseDeleted: fb.deleted });
 });
 
 /** 完成カード全体のPNG(750x1050)を受け取りFilebaseへ保存する。ダウンロードの代替 */
