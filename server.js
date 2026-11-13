@@ -185,18 +185,21 @@ const HIGH_KEYWORDS = ['魔法', 'サイボーグ', '侍', '騎士', '勇者', '
 const CUTE_KEYWORDS = ['猫', '犬', 'うさぎ', 'ペンギン', 'パンダ', '妖精', '天使', 'cat', 'dog', 'fairy'];
 
 function evaluateRarity(role, features, styleAndBg) {
+  // 小学生向け配分 (2026-11-13 調整): キーワード加点(最大+32点)＋ランダム0〜99。
+  // ふつうの回答でも SR以上が約4割、UR以上が約3割、LRも1割強出る配分。
+  // 目安(キーワード3点の典型例): LR 15% / UR 20% / SR 23% / R 24% / N 20%
   const text = `${role} ${features} ${styleAndBg}`.toLowerCase();
   let score = 0;
-  for (const w of LEGEND_KEYWORDS) if (text.includes(w.toLowerCase())) score += 3;
-  for (const w of HIGH_KEYWORDS) if (text.includes(w.toLowerCase())) score += 2;
+  for (const w of LEGEND_KEYWORDS) if (text.includes(w.toLowerCase())) score += 2;
+  for (const w of HIGH_KEYWORDS) if (text.includes(w.toLowerCase())) score += 1;
   for (const w of CUTE_KEYWORDS) if (text.includes(w.toLowerCase())) score += 1;
-  const roll = Math.random();
-  let bonus = 0;
-  if (roll > 0.97) bonus = 3;
-  else if (roll > 0.88) bonus = 2;
-  else if (roll > 0.65) bonus = 1;
-  const rarity = Math.max(1, Math.min(5, 1 + Math.floor(score / 4) + (bonus >= 2 ? 1 : 0) + (bonus === 3 ? 1 : 0)));
-  return rarity;
+  score = Math.min(score, 8);
+  const total = Math.floor(Math.random() * 100) + score * 4;
+  if (total >= 97) return 5; // LR
+  if (total >= 80) return 4; // UR
+  if (total >= 57) return 3; // SR
+  if (total >= 32) return 2; // R
+  return 1; // N
 }
 
 const RARITY_LABELS = { 1: 'N', 2: 'R', 3: 'SR', 4: 'UR', 5: 'LR' };
@@ -399,6 +402,26 @@ function filebasePresignedGetUrl(key, expiresSec = 7 * 24 * 3600) {
   return `${FB_ENDPOINT}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
 }
 
+/* ------------------------- 管理画面用: 動作ログと再試行 ------------------------- */
+
+const adminLog = [];
+function logAdmin(kind, detail) {
+  adminLog.unshift({ at: new Date().toISOString(), kind, detail: String(detail).slice(0, 300) });
+  if (adminLog.length > 30) adminLog.length = 30;
+  console.log(`[admin-log] ${kind}: ${detail}`);
+}
+
+/** Filebase PUT を1回だけリトライする */
+async function filebasePutWithRetry(key, buffer, contentType) {
+  try {
+    return await filebasePutObject(key, buffer, contentType);
+  } catch (err) {
+    logAdmin('filebase-retry', `${key}: ${err.message}`);
+    await new Promise((r) => setTimeout(r, 900));
+    return filebasePutObject(key, buffer, contentType);
+  }
+}
+
 function dataUrlToBuffer(dataUrl) {
   const match = typeof dataUrl === 'string' && dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/);
   if (!match) return null;
@@ -411,9 +434,10 @@ async function uploadCardArtToFilebase(card) {
   const parsed = dataUrlToBuffer(card.imageDataUrl);
   if (!parsed) return;
   const key = `cards/${card.id}-art.${parsed.ext}`;
-  await filebasePutObject(key, parsed.buffer, `image/${parsed.ext === 'jpg' ? 'jpeg' : parsed.ext}`);
+  await filebasePutWithRetry(key, parsed.buffer, `image/${parsed.ext === 'jpg' ? 'jpeg' : parsed.ext}`);
   card.filebaseArtKey = key;
   card.filebaseArtUrl = filebasePresignedGetUrl(key);
+  logAdmin('filebase-art-ok', key);
 }
 
 /* ----------------------------------- API ----------------------------------- */
@@ -498,6 +522,7 @@ app.post('/api/generate-card', async (req, res) => {
     }
   }
 
+  logAdmin('generate', `provider=${imageProvider} prompt=${aiImagePrompt ? 'gemini' : 'template'} rarity=${rarity} name=${config.name}`);
   const cardData = {
     name: config.name,
     rarity,
@@ -557,7 +582,8 @@ app.post('/api/cards', async (req, res) => {
     await uploadCardArtToFilebase(card);
   } catch (err) {
     console.error('filebase art upload error:', err.message);
-    card.filebaseError = 'art upload failed';
+    card.filebaseError = `art upload failed: ${err.message}`.slice(0, 200);
+    logAdmin('filebase-art-error', err.message);
   }
   cards.push(card);
   if (cards.length > MAX_CARDS) cards = cards.slice(cards.length - MAX_CARDS);
@@ -577,15 +603,160 @@ app.post('/api/cards/image', async (req, res) => {
   }
   try {
     const key = `cards/${card.id}-card.png`;
-    await filebasePutObject(key, parsed.buffer, 'image/png');
+    await filebasePutWithRetry(key, parsed.buffer, 'image/png');
     card.filebaseCardKey = key;
     card.filebaseCardUrl = filebasePresignedGetUrl(key);
     saveCards(cards);
+    logAdmin('filebase-card-ok', key);
     res.json({ ok: true, storage: 'filebase', key, url: card.filebaseCardUrl });
   } catch (err) {
     console.error('filebase card upload error:', err.message);
-    res.status(502).json({ error: 'filebase upload failed' });
+    logAdmin('filebase-card-error', err.message);
+    res.status(502).json({ error: 'filebase upload failed', detail: err.message.slice(0, 200) });
   }
+});
+
+/* ------------------- おすすめ候補 (「おすすめ」と送られたとき) ------------------- */
+
+const SUGGEST_FALLBACKS = {
+  1: ['虹色のドラゴン騎士', '星の魔法を使う猫', 'サイボーグの侍ロボ', 'お菓子の国のうさぎ女王', '雷神の白狐', '宇宙パイロットのペンギン'],
+  2: ['キラキラ光る大きな剣と星柄マント', '浮かぶ6枚の光の羽と水晶の杖', '虹色のたてがみと元気いっぱいの性格', '大きな帽子と光る魔法の本', '炎の翼とクリスタルの角'],
+  3: ['日本のアニメ風で満天の星空と神秘な夜の森', 'アメコミ風でネオンが輝く未来都市', '水彩画風でお菓子の国と虹', 'ゲームイラスト風で雲の上の宮殿', 'ポスター風で夕焼けの海と船'],
+};
+
+app.post('/api/suggest', async (req, res) => {
+  const step = Math.max(1, Math.min(3, Number(req.body && req.body.step) || 1));
+  const answers = (req.body && req.body.answers) || {};
+  const pool = SUGGEST_FALLBACKS[step];
+  const fallback = () => ({ suggestions: [...pool].sort(() => Math.random() - 0.5).slice(0, 3), source: 'local' });
+
+  if (!GEMINI_API_KEY) return res.json(fallback());
+  const stepTopic = { 1: 'キャラクター（動物や職業）', 2: 'そのキャラの服装・持ち物・性格などの特徴', 3: 'イラストの雰囲気（画風）と背景' }[step];
+  const context = [
+    answers.role ? `決まっているキャラ: ${answers.role}` : '',
+    answers.features ? `決まっている特徴: ${answers.features}` : '',
+  ].filter(Boolean).join('\n');
+  const prompt =
+    `小学生が文化祭で作るトレーディングカードの相談です。「${stepTopic}」のおすすめ候補を3つ、JSONのみで出力してください。説明文は付けないでください。\n` +
+    (context ? `${context}\n` : '') +
+    `出力形式: {"suggestions":["候補1","候補2","候補3"]}。各候補は20文字以内の短い日本語で、楽しくて強いイメージのものにしてください。`;
+  try {
+    for (const model of GEMINI_TEXT_MODELS) {
+      try {
+        const r = await fetch(
+          `${GEMINI_API_BASE}/v1beta/models/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 1.0, responseMimeType: 'application/json' },
+            }),
+          }
+        );
+        if (!r.ok) throw new Error(`status ${r.status}`);
+        const data = await r.json();
+        const text = data.candidates[0].content.parts.map((p) => p.text || '').join('');
+        const json = JSON.parse(text.replace(/```json|```/g, '').trim());
+        if (Array.isArray(json.suggestions) && json.suggestions.length > 0) {
+          logAdmin('suggest', `step=${step} model=${model}`);
+          return res.json({ suggestions: json.suggestions.slice(0, 3).map((s) => String(s).slice(0, 40)), source: 'gemini', model });
+        }
+        throw new Error('no suggestions');
+      } catch (err) {
+        console.error(`[suggest] ${model} failed: ${err.message}`);
+      }
+    }
+  } catch (err) {
+    console.error('suggest error:', err.message);
+  }
+  res.json(fallback());
+});
+
+/* --------------------------- 管理画面用API (左上3クリック) --------------------------- */
+
+async function geminiPing() {
+  if (!GEMINI_API_KEY) return { ok: false, reason: 'GEMINI_API_KEY not set' };
+  const started = Date.now();
+  let lastErr = null;
+  for (const model of GEMINI_TEXT_MODELS) {
+    try {
+      const r = await fetch(
+        `${GEMINI_API_BASE}/v1beta/models/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: '接続テストです。「接続OK」とだけ返してください。' }] }] }),
+        }
+      );
+      if (!r.ok) throw new Error(`status ${r.status}`);
+      const data = await r.json();
+      const text = data.candidates[0].content.parts.map((p) => p.text || '').join('').trim();
+      return { ok: true, model, latencyMs: Date.now() - started, reply: text.slice(0, 80) };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  return { ok: false, reason: lastErr ? lastErr.message : 'unknown' };
+}
+
+app.get('/api/admin/status', (req, res) => {
+  res.json({
+    ok: true,
+    hasApiKey: Boolean(GEMINI_API_KEY),
+    geminiTextModels: GEMINI_TEXT_MODELS,
+    hasCloudflare: Boolean(CF_ACCOUNT_ID && CF_API_TOKEN),
+    cloudflareModel: CF_AI_MODEL,
+    hasFilebase: HAS_FILEBASE,
+    filebaseBucket: HAS_FILEBASE ? FB_BUCKET : null,
+    filebaseEndpoint: FB_ENDPOINT,
+    storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
+    imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : GEMINI_API_KEY ? 'gemini-image' : 'fallback-canvas',
+    cardCount: cards.length,
+    cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl || c.filebaseArtUrl).length,
+    log: adminLog,
+  });
+});
+
+app.post('/api/admin/test', async (req, res) => {
+  const target = String((req.body && req.body.target) || 'all');
+  const results = {};
+  if (target === 'gemini' || target === 'all') {
+    results.gemini = await geminiPing();
+    logAdmin('admin-test-gemini', JSON.stringify(results.gemini).slice(0, 200));
+  }
+  if (target === 'cloudflare' || target === 'all') {
+    if (CF_ACCOUNT_ID && CF_API_TOKEN) {
+      const started = Date.now();
+      try {
+        const img = await cloudflareImage('a tiny cute yellow star character, simple flat illustration, white background');
+        results.cloudflare = img
+          ? { ok: true, latencyMs: Date.now() - started, imageBytes: Math.floor((img.length * 3) / 4) }
+          : { ok: false, reason: 'empty image response' };
+      } catch (err) {
+        results.cloudflare = { ok: false, reason: err.message };
+      }
+    } else {
+      results.cloudflare = { ok: false, reason: 'CLOUDFLARE env vars not set' };
+    }
+    logAdmin('admin-test-cloudflare', JSON.stringify(results.cloudflare).slice(0, 200));
+  }
+  if (target === 'filebase' || target === 'all') {
+    if (HAS_FILEBASE) {
+      const started = Date.now();
+      try {
+        const key = 'admin-test/health-check.txt';
+        await filebasePutWithRetry(key, Buffer.from(`ok ${new Date().toISOString()}`, 'utf8'), 'text/plain');
+        results.filebase = { ok: true, latencyMs: Date.now() - started, key, url: filebasePresignedGetUrl(key) };
+      } catch (err) {
+        results.filebase = { ok: false, reason: err.message };
+      }
+    } else {
+      results.filebase = { ok: false, reason: 'FILEBASE env vars not set' };
+    }
+    logAdmin('admin-test-filebase', JSON.stringify(results.filebase).slice(0, 200));
+  }
+  res.json({ ok: true, results });
 });
 
 app.post('/api/cards/reset', (req, res) => {

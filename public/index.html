@@ -167,7 +167,7 @@
   <div id="booth-app" class="h-screen w-screen overflow-hidden flex flex-col">
     <!-- ヘッダーバー (高さ固定・見切れ防止) -->
     <header class="h-14 shrink-0 px-3 md:px-6 border-b border-cyan-500/30 bg-slate-950/85 backdrop-blur-md flex items-center justify-between gap-2 z-20">
-      <div class="flex items-center gap-2.5 min-w-0">
+      <div class="flex items-center gap-2.5 min-w-0 admin-trigger" title="">
         <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 via-blue-500 to-fuchsia-600 p-0.5 shadow-lg shadow-cyan-500/30 shrink-0">
           <div class="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
             <svg class="w-5 h-5 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -417,7 +417,7 @@
   <div id="showcase-app" class="hidden h-screen w-screen overflow-hidden flex flex-col bg-slate-950">
     <!-- ショーケースヘッダー -->
     <header class="h-16 shrink-0 px-4 md:px-8 border-b border-cyan-500/30 bg-slate-950/90 backdrop-blur-md flex items-center justify-between z-20">
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-3 admin-trigger">
         <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-400 via-purple-500 to-amber-400 p-0.5 shadow-lg shadow-cyan-500/30">
           <div class="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
             <svg class="w-6 h-6 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -576,6 +576,28 @@
   </div>
 
   <!-- 3. トースト通知バー -->
+
+  <!-- 3. 管理画面モーダル (左上を3クリックで開く) -->
+  <div id="admin-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-lg w-full shadow-2xl" style="max-height:90vh; overflow-y:auto;">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-display font-black text-base text-white tracking-wider">🛠 管理画面（接続チェック）</h2>
+        <button id="btn-admin-close" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-600 transition">✕ 閉じる</button>
+      </div>
+      <div id="admin-status" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
+      <div class="flex flex-wrap gap-2 mt-4">
+        <button id="btn-admin-test-gemini" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-cyan-500 to-blue-500 text-white transition active:scale-95">Geminiテスト</button>
+        <button id="btn-admin-test-cloudflare" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-fuchsia-500 to-purple-500 text-white transition active:scale-95">Cloudflareテスト</button>
+        <button id="btn-admin-test-filebase" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-emerald-500 to-teal-500 text-white transition active:scale-95">Filebaseテスト</button>
+        <button id="btn-admin-test-all" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-700 hover:bg-slate-600 text-white border border-slate-500 transition active:scale-95">全部テスト</button>
+        <button id="btn-admin-refresh" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">状態を更新</button>
+      </div>
+      <pre id="admin-test-result" class="hidden mt-3 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:12rem; overflow-y:auto;"></pre>
+      <h3 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">最近の動作ログ</h3>
+      <div id="admin-log" class="space-y-1 text-[11px] text-slate-400" style="max-height:10rem; overflow-y:auto;"></div>
+    </div>
+  </div>
+
   <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
   <!-- =====================================================================
@@ -833,32 +855,28 @@
        * 伝説度・パワーワード評価 ＋ 文化祭向けのワクワク抽選
        */
       function evaluateCardRarity(role, features, styleAndBg) {
+        // 小学生向け配分 (サーバー側と同一ロジック):
+        // キーワード加点(最大+32点)＋ランダム0〜99。SR以上が約4割出る配分。
         const combined = `${role} ${features} ${styleAndBg}`;
         let score = 0;
 
-        // 伝説・強さ・幻想キーワード加点
         const legendaryWords = ['神', '竜', 'ドラゴン', '宇宙', '銀河', '伝説', '天使', '魔王', '虹', '黄金', '時空', 'サイバー', '無限', '奇跡', '星'];
-        const rareWords = ['魔法', '侍', '騎士', '狼', '狐', 'ロボット', '機械', '光', '炎', '雷', '氷', '剣', '翼', '王'];
+        const rareWords = ['魔法', '侍', '騎士', '狼', '狐', 'ロボット', '機械', '光', '炎', '雷', '氷', '剣', '翼', '王', '猫', '犬', 'うさぎ', 'ペンギン', 'パンダ', '妖精'];
 
         legendaryWords.forEach((w) => {
-          if (combined.includes(w)) score += 18;
+          if (combined.includes(w)) score += 2;
         });
         rareWords.forEach((w) => {
-          if (combined.includes(w)) score += 10;
+          if (combined.includes(w)) score += 1;
         });
 
-        // 文字数の充実度ボーナス
-        if (combined.length >= 25) score += 12;
-        if (combined.length >= 40) score += 10;
+        score = Math.min(score, 8);
+        const total = Math.floor(Math.random() * 100) + score * 4;
 
-        // ランダム抽選要素 (0〜45)
-        const luckyRoll = Math.floor(Math.random() * 46);
-        const total = score + luckyRoll;
-
-        if (total >= 82) return 5; // LR
-        if (total >= 62) return 4; // UR
-        if (total >= 40) return 3; // SR
-        if (total >= 22) return 2; // R
+        if (total >= 97) return 5; // LR
+        if (total >= 80) return 4; // UR
+        if (total >= 57) return 3; // SR
+        if (total >= 32) return 2; // R
         return 1; // N
       }
 
@@ -1684,6 +1702,65 @@
         renderStepChips(1);
       }
 
+      /** 「おすすめ」と送られたとき: Gemini(サーバー経由)か手元の候補から3つ提示する */
+      async function showSuggestions() {
+        appendChatMessage('mc', 'まかせて！<strong class="text-amber-300">おすすめを3つ</strong>出すね。気に入ったのをタップしてね！⭐');
+        let suggestions = null;
+        let source = 'local';
+        if (state.serverAvailable) {
+          try {
+            const res = await fetch('/api/suggest', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ step: state.step, answers: state.answers })
+            });
+            if (res.ok) {
+              const data = await res.json();
+              if (Array.isArray(data.suggestions) && data.suggestions.length > 0) {
+                suggestions = data.suggestions;
+                source = data.source || 'local';
+              }
+            }
+          } catch (err) {
+            console.warn('おすすめ取得に失敗:', err.message);
+          }
+        }
+        if (!suggestions) {
+          const pool = (STEP_PRESETS[state.step] && STEP_PRESETS[state.step].randomPool) || [];
+          suggestions = [...pool].sort(() => Math.random() - 0.5).slice(0, 3);
+        }
+        if (source === 'gemini') {
+          appendChatMessage('mc', '<span class="text-xs text-slate-300">（Geminiが考えたおすすめだよ）</span>');
+        }
+        renderSuggestionChips(suggestions);
+      }
+
+      function renderSuggestionChips(list) {
+        const chipsContainer = document.getElementById('quick-chips');
+        if (!chipsContainer) return;
+        chipsContainer.innerHTML = '';
+        list.forEach((text) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/50 hover:border-amber-300 transition active:scale-95';
+          btn.textContent = `⭐ ${text}`;
+          btn.addEventListener('click', () => {
+            playSound('pop');
+            handleUserAnswer(text);
+          });
+          chipsContainer.appendChild(btn);
+        });
+        const reroll = document.createElement('button');
+        reroll.type = 'button';
+        reroll.className = 'px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 transition active:scale-95';
+        reroll.textContent = '🎲 ちがう候補';
+        reroll.addEventListener('click', () => {
+          playSound('pop');
+          showSuggestions();
+        });
+        chipsContainer.appendChild(reroll);
+      }
+
       async function handleUserAnswer(rawText) {
         if (state.step < 1 || state.step > 3) return;
         const { text, wasModified } = sanitizePeacefulInput(rawText);
@@ -1695,6 +1772,12 @@
         appendChatMessage('user', escapeHtml(text));
         if (wasModified) {
           appendChatMessage('mc', 'おっと！文化祭ハッピー魔法で平和＆クールな表現にパワーアップさせましたよ♪✨');
+        }
+
+        // 「おすすめ」などと送られたら、回答として進めずにおすすめ候補を出す
+        if (/おすすめ|オススメ|おまかせで|なんでもいい|ランダムで|決めてほしい|わからない/.test(text)) {
+          await showSuggestions();
+          return;
         }
 
         if (state.step === 1) {
@@ -2282,6 +2365,95 @@
         // 初回セッション開始
         startNewBoothSession();
       }
+
+      // ===================================================================
+      // 13. 管理画面（左上ロゴを3クリックで開く）: 本当に各APIが応答するか確認する
+      // ===================================================================
+      function adminRow(label, ok, detail) {
+        const mark = ok === null ? '⚪' : ok ? '🟢' : '🔴';
+        return `<div class="flex items-start gap-2 p-2 rounded-lg bg-slate-950/70 border border-slate-800"><span>${mark}</span><div class="min-w-0"><span class="font-bold text-white">${escapeHtml(label)}</span> <span class="text-slate-400">${escapeHtml(detail || '')}</span></div></div>`;
+      }
+
+      async function refreshAdminStatus() {
+        const box = document.getElementById('admin-status');
+        const logBox = document.getElementById('admin-log');
+        if (!box) return;
+        if (!state.serverAvailable) {
+          box.innerHTML = adminRow('サーバー', false, '未接続（ファイル単体で開いているか、サーバーが落ちています）');
+          return;
+        }
+        try {
+          const res = await fetch('/api/admin/status');
+          if (!res.ok) throw new Error(`status ${res.status}`);
+          const d = await res.json();
+          box.innerHTML = [
+            adminRow('Gemini（文章・おすすめ）', d.hasApiKey, d.hasApiKey ? `モデル候補: ${d.geminiTextModels.join(' → ')}` : 'GEMINI_API_KEY 未設定'),
+            adminRow('Cloudflare（画像生成）', d.hasCloudflare, d.hasCloudflare ? `モデル: ${d.cloudflareModel}` : 'CLOUDFLARE_ACCOUNT_ID / API_TOKEN 未設定'),
+            adminRow('Filebase（カード保存）', d.hasFilebase, d.hasFilebase ? `バケット: ${d.filebaseBucket}` : 'FILEBASE 系の環境変数が未設定（保存はサーバー内のみ）'),
+            adminRow('保存できているカード', d.cardsWithFilebaseUrl > 0, `全${d.cardCount}枚中 ${d.cardsWithFilebaseUrl}枚にFilebaseのURLあり`),
+            adminRow('画像プロバイダー', null, d.imageProvider),
+          ].join('');
+          if (logBox) {
+            logBox.innerHTML = (d.log || []).map((e) => `<div><span class="text-slate-500">${escapeHtml(e.at.slice(5, 19).replace('T', ' '))}</span> <span class="text-cyan-300">${escapeHtml(e.kind)}</span> ${escapeHtml(e.detail)}</div>`).join('') || '<div>ログはまだありません</div>';
+          }
+        } catch (err) {
+          box.innerHTML = adminRow('サーバー', false, `状態取得に失敗: ${err.message}`);
+        }
+      }
+
+      async function runAdminTest(target) {
+        const out = document.getElementById('admin-test-result');
+        if (!out) return;
+        out.classList.remove('hidden');
+        out.textContent = 'テスト中…（本物のAPIに接続します）';
+        try {
+          const res = await fetch('/api/admin/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ target })
+          });
+          if (!res.ok) throw new Error(`status ${res.status}`);
+          const d = await res.json();
+          out.textContent = JSON.stringify(d.results, null, 2);
+        } catch (err) {
+          out.textContent = `テスト失敗: ${err.message}`;
+        }
+        refreshAdminStatus();
+      }
+
+      function openAdminModal() {
+        const modal = document.getElementById('admin-modal');
+        if (!modal) return;
+        modal.classList.remove('hidden');
+        refreshAdminStatus();
+      }
+
+      (function bindAdmin() {
+        let clicks = [];
+        document.querySelectorAll('.admin-trigger').forEach((el) => {
+          el.addEventListener('click', () => {
+            const now = Date.now();
+            clicks = clicks.filter((t) => now - t < 900);
+            clicks.push(now);
+            if (clicks.length >= 3) {
+              clicks = [];
+              openAdminModal();
+            }
+          });
+        });
+        const close = document.getElementById('btn-admin-close');
+        if (close) close.addEventListener('click', () => document.getElementById('admin-modal').classList.add('hidden'));
+        const bind = (id, target) => {
+          const b = document.getElementById(id);
+          if (b) b.addEventListener('click', () => runAdminTest(target));
+        };
+        bind('btn-admin-test-gemini', 'gemini');
+        bind('btn-admin-test-cloudflare', 'cloudflare');
+        bind('btn-admin-test-filebase', 'filebase');
+        bind('btn-admin-test-all', 'all');
+        const refresh = document.getElementById('btn-admin-refresh');
+        if (refresh) refresh.addEventListener('click', refreshAdminStatus);
+      })();
 
       window.addEventListener('DOMContentLoaded', bootstrap);
     })();
