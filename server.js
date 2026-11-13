@@ -541,18 +541,6 @@ function dataUrlToBuffer(dataUrl) {
   return { buffer: Buffer.from(match[2], 'base64'), ext: match[1] === 'jpeg' || match[1] === 'jpg' ? 'jpg' : match[1] };
 }
 
-/** カードのイラスト画像をFilebaseへ保存し、カードにURLを付ける */
-async function uploadCardArtToFilebase(card) {
-  if (!HAS_FILEBASE || !card.imageDataUrl) return;
-  const parsed = dataUrlToBuffer(card.imageDataUrl);
-  if (!parsed) return;
-  const key = `cards/${card.id}-art.${parsed.ext}`;
-  await filebasePutWithRetry(key, parsed.buffer, `image/${parsed.ext === 'jpg' ? 'jpeg' : parsed.ext}`);
-  card.filebaseArtKey = key;
-  card.filebaseArtUrl = filebasePresignedGetUrl(key);
-  logAdmin('filebase-art-ok', key);
-}
-
 /* ----------------------------------- API ----------------------------------- */
 
 app.get('/api/health', (req, res) => {
@@ -691,13 +679,8 @@ app.post('/api/cards', async (req, res) => {
   };
   const imageFile = card.image ? saveImageFile(card.id, card.image) : null;
   if (imageFile) card.imageFile = imageFile;
-  try {
-    await uploadCardArtToFilebase(card);
-  } catch (err) {
-    console.error('filebase art upload error:', err.message);
-    card.filebaseError = `art upload failed: ${err.message}`.slice(0, 200);
-    logAdmin('filebase-art-error', err.message);
-  }
+  // Filebaseへ保存するのはカード本体PNGのみ (POST /api/cards/image 経由)。
+  // イラスト単体は保存しない (2026-11-13 ユーザー指定)。
   cards.push(card);
   if (cards.length > MAX_CARDS) cards = cards.slice(cards.length - MAX_CARDS);
   saveCards(cards);
@@ -827,7 +810,7 @@ app.get('/api/admin/status', (req, res) => {
     storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
     imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : GEMINI_API_KEY ? 'gemini-image' : 'fallback-canvas',
     cardCount: cards.length,
-    cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl || c.filebaseArtUrl).length,
+    cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl).length,
     log: adminLog,
   });
 });

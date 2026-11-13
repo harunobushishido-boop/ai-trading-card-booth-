@@ -167,7 +167,7 @@
   <div id="booth-app" class="h-screen w-screen overflow-hidden flex flex-col">
     <!-- ヘッダーバー (高さ固定・見切れ防止) -->
     <header class="h-14 shrink-0 px-3 md:px-6 border-b border-cyan-500/30 bg-slate-950/85 backdrop-blur-md flex items-center justify-between gap-2 z-20">
-      <div class="flex items-center gap-2.5 min-w-0 admin-trigger" title="">
+      <div class="flex items-center gap-2.5 min-w-0" title="">
         <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 via-blue-500 to-fuchsia-600 p-0.5 shadow-lg shadow-cyan-500/30 shrink-0">
           <div class="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
             <svg class="w-5 h-5 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -417,7 +417,7 @@
   <div id="showcase-app" class="hidden h-screen w-screen overflow-hidden flex flex-col bg-slate-950">
     <!-- ショーケースヘッダー -->
     <header class="h-16 shrink-0 px-4 md:px-8 border-b border-cyan-500/30 bg-slate-950/90 backdrop-blur-md flex items-center justify-between z-20">
-      <div class="flex items-center gap-3 admin-trigger">
+      <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-400 via-purple-500 to-amber-400 p-0.5 shadow-lg shadow-cyan-500/30">
           <div class="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
             <svg class="w-6 h-6 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -577,7 +577,7 @@
 
   <!-- 3. トースト通知バー -->
 
-  <!-- 3. 管理画面モーダル (左上を3クリックで開く) -->
+  <!-- 3. 管理画面モーダル (画面操作からは開けない。接続確認はサーバーの /api/admin/* で実施) -->
   <div id="admin-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-lg w-full shadow-2xl" style="max-height:90vh; overflow-y:auto;">
       <div class="flex items-center justify-between mb-3">
@@ -2367,7 +2367,7 @@
       }
 
       // ===================================================================
-      // 13. 管理画面（左上ロゴを3クリックで開く）: 本当に各APIが応答するか確認する
+      // 13. 管理画面モーダル用ロジック (開く導線は廃止済み。サーバー側 /api/admin/* は存続)
       // ===================================================================
       function adminRow(label, ok, detail) {
         const mark = ok === null ? '⚪' : ok ? '🟢' : '🔴';
@@ -2429,18 +2429,8 @@
       }
 
       (function bindAdmin() {
-        let clicks = [];
-        document.querySelectorAll('.admin-trigger').forEach((el) => {
-          el.addEventListener('click', () => {
-            const now = Date.now();
-            clicks = clicks.filter((t) => now - t < 900);
-            clicks.push(now);
-            if (clicks.length >= 3) {
-              clicks = [];
-              openAdminModal();
-            }
-          });
-        });
+        // 左上ロゴの3回タップで管理画面を開く機能は廃止 (2026-11-13 ユーザー指定)。
+        // 来場者が誤って開かないよう、画面操作からは管理画面を開けない。
         const close = document.getElementById('btn-admin-close');
         if (close) close.addEventListener('click', () => document.getElementById('admin-modal').classList.add('hidden'));
         const bind = (id, target) => {
