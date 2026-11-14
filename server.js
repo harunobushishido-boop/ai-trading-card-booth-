@@ -140,7 +140,7 @@ const furiganaInitPromise = kuroshiro
 
 const DATA_FILE = '/tmp/cards.json';
 const IMAGE_DIR = '/tmp/card-images';
-const MAX_CARDS = 50;
+const MAX_CARDS = 60;
 
 app.use(express.json({ limit: '20mb' }));
 app.use(express.static(path.join(__dirname, 'public')));

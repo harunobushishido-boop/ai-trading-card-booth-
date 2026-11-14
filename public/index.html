@@ -537,10 +537,17 @@
         <p class="text-sm text-slate-400">制作ブースで新しいカードが作られると、自動的にこのショーケースへ転送されます！</p>
       </div>
 
-      <!-- 1列横スクロール・カードトラック -->
-      <div id="showcase-viewport" class="w-full h-full flex items-center overflow-hidden py-4">
-        <div id="showcase-track" class="showcase-track items-center gap-8 md:gap-12 px-8">
-          <!-- JSでカード＋ネオン発光台座＋ナンバープレートを動的生成 -->
+      <!-- 2列横スクロール・カードトラック (下の列は半分ずらしてレンガ状に) -->
+      <div id="showcase-viewport" class="w-full h-full flex flex-col justify-center overflow-hidden py-2">
+        <div class="w-full overflow-hidden py-1">
+          <div id="showcase-track-top" class="showcase-track items-center gap-8 md:gap-12 px-8">
+            <!-- JSでカード＋ネオン発光台座＋ナンバープレートを動的生成 -->
+          </div>
+        </div>
+        <div class="w-full overflow-hidden py-1">
+          <div id="showcase-track-bottom" class="showcase-track items-center gap-8 md:gap-12 px-8">
+            <!-- 下の列: 上の列のカードの間にカードが来るよう半分ずらす -->
+          </div>
         </div>
       </div>
 
@@ -2420,7 +2427,7 @@
       async function handleNewCardArrival(card) {
         if (state.knownCardIds.has(card.id)) return;
         state.knownCardIds.add(card.id);
-        state.showcaseCards = [card, ...state.showcaseCards].slice(0, 50);
+        state.showcaseCards = [card, ...state.showcaseCards].slice(0, 60);
         await triggerNewArrivalCutIn(card);
         await renderShowcaseTrack();
       }
@@ -2472,24 +2479,29 @@
       }
 
       /**
-       * 1列ホログラムショーケースの描画（カード＋ネオン発光台座＋ナンバープレート）
+       * 2列ホログラムショーケースの描画（カード＋ネオン発光台座＋ナンバープレート）
+       * 最新60枚までを上下2列に交互に並べ、下の列は「上の列のカードとカードの
+       * 間の真下に下の列のカードの中心が来る」よう半ピッチずらす（レンガ状）。
+       * 2列とも同じ速さ(px/秒)で流すので、ずらしは時間が経っても崩れない。
        */
       async function renderShowcaseTrack() {
-        const track = document.getElementById('showcase-track');
+        const trackTop = document.getElementById('showcase-track-top');
+        const trackBottom = document.getElementById('showcase-track-bottom');
         const emptyEl = document.getElementById('showcase-empty');
         const viewportEl = document.getElementById('showcase-viewport');
         const countEl = document.getElementById('showcase-count');
 
-        if (!track) return;
-        // 展示レーンに出すのは最新の30件まで
-        const cards = state.showcaseCards.slice(-30);
+        if (!trackTop || !trackBottom) return;
+        // 展示に出すのは最新の60件まで
+        const cards = state.showcaseCards.slice(-60);
         if (countEl) countEl.textContent = String(cards.length);
 
         if (cards.length === 0) {
           emptyEl.classList.remove('hidden');
           emptyEl.classList.add('flex');
           viewportEl.classList.add('hidden');
-          track.innerHTML = '';
+          trackTop.innerHTML = '';
+          trackBottom.innerHTML = '';
           return;
         }
 
@@ -2497,102 +2509,123 @@
         emptyEl.classList.remove('flex');
         viewportEl.classList.remove('hidden');
 
-        // 組み立て途中が「途中から流れている」ように見えないよう、完成するまで隠す
-        track.style.visibility = 'hidden';
-        track.innerHTML = '';
-        track.style.animation = '';
-        track.style.width = '';
-        track.style.justifyContent = '';
+        // 上の列・下の列へ交互に振り分ける
+        const topCards = cards.filter((_, i) => i % 2 === 0);
+        const bottomCards = cards.filter((_, i) => i % 2 === 1);
+        const SPEED_PX_PER_SEC = 33.5; // 1列時代と同じ流速にそろえる
 
-        // 全カードをそのまま繰り返し並べる (少ないときは4周、多いときは2周)。
-        // 最後のカードの後ろに最初のカードが続く並びにして、1周したら
-        // つなぎ目なく最初に戻る無限ループにする。
-        const repeatCount = cards.length <= 2 ? 4 : 2;
-        const durationSec = Math.max(18, cards.length * repeatCount * 5.5);
-        track.style.setProperty('--marquee-duration', `${durationSec}s`);
+        async function buildLane(track, laneCards) {
+          track.style.visibility = 'hidden';
+          track.innerHTML = '';
+          track.style.animation = '';
+          track.style.width = '';
+          track.style.justifyContent = '';
+          if (laneCards.length === 0) { track.style.visibility = ''; return 0; }
 
-        for (let r = 0; r < repeatCount; r++) {
-          for (const card of cards) {
-            const rarity = Math.min(5, Math.max(1, Number(card.rarity) || 3));
-            const rTheme = RARITY_CONFIG[rarity] || RARITY_CONFIG[3];
+          const repeatCount = laneCards.length <= 2 ? 4 : 2;
+          for (let r = 0; r < repeatCount; r++) {
+            for (const card of laneCards) {
+              const rarity = Math.min(5, Math.max(1, Number(card.rarity) || 3));
+              const rTheme = RARITY_CONFIG[rarity] || RARITY_CONFIG[3];
 
-            const itemEl = document.createElement('div');
-            itemEl.className = 'flex flex-col items-center shrink-0 group cursor-pointer select-none transition-transform duration-300 hover:scale-105';
+              const itemEl = document.createElement('div');
+              itemEl.className = 'flex flex-col items-center shrink-0 group cursor-pointer select-none transition-transform duration-300 hover:scale-105';
 
-            // カードフレーム
-            const cardFrame = document.createElement('div');
-            cardFrame.className = 'relative rounded-2xl overflow-hidden shadow-2xl border border-white/20';
-            cardFrame.style.height = '56vh';
-            cardFrame.style.aspectRatio = '750 / 1050';
+              const cardFrame = document.createElement('div');
+              cardFrame.className = 'relative rounded-2xl overflow-hidden shadow-2xl border border-white/20';
+              cardFrame.style.height = '33vh';
+              cardFrame.style.aspectRatio = '750 / 1050';
 
-            const canvas = document.createElement('canvas');
-            canvas.width = 750;
-            canvas.height = 1050;
-            canvas.className = 'w-full h-full block';
-            cardFrame.appendChild(canvas);
+              const canvas = document.createElement('canvas');
+              canvas.width = 750;
+              canvas.height = 1050;
+              canvas.className = 'w-full h-full block';
+              cardFrame.appendChild(canvas);
 
-            // 光沢シマーオーバーレイ
-            const sheen = document.createElement('div');
-            sheen.className = 'absolute inset-0 pointer-events-none opacity-35 bg-gradient-to-tr from-transparent via-white/30 to-transparent';
-            cardFrame.appendChild(sheen);
+              const sheen = document.createElement('div');
+              sheen.className = 'absolute inset-0 pointer-events-none opacity-35 bg-gradient-to-tr from-transparent via-white/30 to-transparent';
+              cardFrame.appendChild(sheen);
 
-            // ネオン発光台座（Hologram Pedestal）
-            const pedestal = document.createElement('div');
-            pedestal.className = `mt-4 w-56 md:w-64 py-2 px-4 rounded-2xl bg-slate-900/90 border-2 pedestal-glow-${rarity} flex flex-col items-center justify-center backdrop-blur-md`;
-            pedestal.innerHTML = `
-              <div class="flex items-center gap-2">
-                <span class="px-2 py-0.5 rounded text-[11px] font-display font-black bg-slate-950 text-white border border-white/20">
-                  NO.${String(card.cardNumber || '001').padStart(3, '0')}
-                </span>
-                <span class="font-display font-black text-xs tracking-wider" style="color:${rTheme.primary}">
-                  ${rTheme.code} // ${rTheme.stars}
-                </span>
-              </div>
-              <div class="text-xs md:text-sm font-bold text-white truncate max-w-full mt-1 flex items-center justify-center gap-1.5">
-                ${card.sample ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-400 text-slate-950 shrink-0">サンプル</span>' : ''}
-                <span class="truncate">${annotateFurigana(escapeHtml(card.name))}</span>
-              </div>
-            `;
+              const pedestal = document.createElement('div');
+              pedestal.className = `mt-3 w-48 md:w-56 py-1.5 px-3 rounded-2xl bg-slate-900/90 border-2 pedestal-glow-${rarity} flex flex-col items-center justify-center backdrop-blur-md`;
+              pedestal.innerHTML = `
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded text-[11px] font-display font-black bg-slate-950 text-white border border-white/20">
+                    NO.${String(card.cardNumber || '001').padStart(3, '0')}
+                  </span>
+                  <span class="font-display font-black text-xs tracking-wider" style="color:${rTheme.primary}">
+                    ${rTheme.code} // ${rTheme.stars}
+                  </span>
+                </div>
+                <div class="text-xs md:text-sm font-bold text-white truncate max-w-full mt-1 flex items-center justify-center gap-1.5">
+                  ${card.sample ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-400 text-slate-950 shrink-0">サンプル</span>' : ''}
+                  <span class="truncate">${annotateFurigana(escapeHtml(card.name))}</span>
+                </div>
+              `;
 
-            itemEl.appendChild(cardFrame);
-            itemEl.appendChild(pedestal);
-            enhanceFuriganaIn(pedestal);
+              itemEl.appendChild(cardFrame);
+              itemEl.appendChild(pedestal);
+              enhanceFuriganaIn(pedestal);
 
-            itemEl.addEventListener('click', () => {
-              playSound('pop');
-              openPhotoModal(card);
-            });
+              itemEl.addEventListener('click', () => {
+                playSound('pop');
+                openPhotoModal(card);
+              });
 
-            track.appendChild(itemEl);
-            await renderCardToCanvas(canvas, card);
+              track.appendChild(itemEl);
+              await renderCardToCanvas(canvas, card);
+            }
           }
+
+          // ループの移動量を「1周分の実測幅」にぴったり合わせる
+          let shift = 0;
+          if (track.children.length > laneCards.length) {
+            const first = track.children[0];
+            const nextSetFirst = track.children[laneCards.length];
+            shift = nextSetFirst.offsetLeft - first.offsetLeft;
+            if (shift > 0) {
+              track.style.setProperty('--loop-shift', `-${shift}px`);
+              // 流速を2列でそろえる (ずらしが崩れないように)
+              track.style.setProperty('--marquee-duration', `${Math.max(10, shift / SPEED_PX_PER_SEC)}s`);
+            }
+          }
+          return shift;
         }
 
-        // ループの移動量を「1周分の実測幅」にぴったり合わせる。
-        // 余白や間隔の分だけズレてカクッと戻るのを防ぐため、固定の-50%ではなく実測値を使う。
-        if (track.children.length > cards.length) {
-          const first = track.children[0];
-          const nextSetFirst = track.children[cards.length];
-          const shift = nextSetFirst.offsetLeft - first.offsetLeft;
-          if (shift > 0) track.style.setProperty('--loop-shift', `-${shift}px`);
+        await buildLane(trackTop, topCards);
+        await buildLane(trackBottom, bottomCards);
+
+        // 2列のアニメーションを同じ瞬間に再起動して位相をそろえる
+        // (ずらした配置が時間が経っても崩れないようにするため)
+        for (const track of [trackTop, trackBottom]) {
+          track.style.animation = 'none';
+        }
+        void trackTop.offsetWidth;
+        for (const track of [trackTop, trackBottom]) {
+          track.style.animation = '';
+          track.style.visibility = '';
         }
 
-        // 画面に入った瞬間から、必ず最初 (1枚目) から流れ始めるように
-        // アニメーションを先頭に巻き戻してから表示する。
-        track.style.animation = 'none';
-        void track.offsetWidth;
-        track.style.animation = '';
-        track.style.visibility = '';
+        // 下の列を半ピッチずらす: 上の列の「カード+間隔」の半分だけ左余白を足す
+        if (topCards.length > 0 && bottomCards.length > 0 && trackTop.children.length > 0) {
+          const itemW = trackTop.children[0].offsetWidth;
+          const gapPx = parseFloat(getComputedStyle(trackTop).columnGap) || 48;
+          const basePad = parseFloat(getComputedStyle(trackBottom).paddingLeft) || 32;
+          trackBottom.style.paddingLeft = `${basePad + (itemW + gapPx) / 2}px`;
+        }
 
         // 初回だけ、カードの列が右側から流れ込んでくる入場演出を付ける
         if (!state.showcaseIntroPlayed) {
           state.showcaseIntroPlayed = true;
-          track.style.animationPlayState = 'paused';
-          const intro = track.animate(
-            [{ transform: `translateX(${window.innerWidth}px)` }, { transform: 'translateX(0px)' }],
-            { duration: 1300, easing: 'cubic-bezier(.22,.8,.36,1)' }
-          );
-          intro.onfinish = () => { track.style.animationPlayState = ''; };
+          for (const track of [trackTop, trackBottom]) {
+            if (!track.children.length) continue;
+            track.style.animationPlayState = 'paused';
+            const intro = track.animate(
+              [{ transform: `translateX(${window.innerWidth}px)` }, { transform: 'translateX(0px)' }],
+              { duration: 1300, easing: 'cubic-bezier(.22,.8,.36,1)' }
+            );
+            intro.onfinish = () => { track.style.animationPlayState = ''; };
+          }
         }
       }
 
