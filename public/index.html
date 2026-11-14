@@ -2520,6 +2520,7 @@
           track.style.animation = '';
           track.style.width = '';
           track.style.justifyContent = '';
+          track.style.paddingLeft = '';
           if (laneCards.length === 0) { track.style.visibility = ''; return 0; }
 
           // 上下の列を「まったく同じ」にするため、1周分の枚数を目標枚数にそろえる
@@ -2536,7 +2537,7 @@
 
               const cardFrame = document.createElement('div');
               cardFrame.className = 'relative rounded-2xl overflow-hidden shadow-2xl border border-white/20';
-              cardFrame.style.height = '33vh';
+              cardFrame.style.height = 'min(33vh, calc(50vh - 118px))';
               cardFrame.style.aspectRatio = '750 / 1050';
 
               const canvas = document.createElement('canvas');
@@ -2606,6 +2607,14 @@
           }
         }
 
+        // 下の列を半ピッチずらす: 上の列の「カード+間隔」の半分だけ左余白を足す
+        if (topCards.length > 0 && bottomCards.length > 0 && trackTop.children.length > 0) {
+          const itemW = trackTop.children[0].offsetWidth;
+          const gapPx = parseFloat(getComputedStyle(trackTop).columnGap) || 48;
+          const basePad = parseFloat(getComputedStyle(trackBottom).paddingLeft) || 32;
+          trackBottom.style.paddingLeft = `${basePad + (itemW + gapPx) / 2}px`;
+        }
+
         // 2列のアニメーションを同じ瞬間に再起動して位相をそろえる
         // (ずらした配置が時間が経っても崩れないようにするため)
         for (const track of [trackTop, trackBottom]) {
@@ -2615,14 +2624,6 @@
         for (const track of [trackTop, trackBottom]) {
           track.style.animation = '';
           track.style.visibility = '';
-        }
-
-        // 下の列を半ピッチずらす: 上の列の「カード+間隔」の半分だけ左余白を足す
-        if (topCards.length > 0 && bottomCards.length > 0 && trackTop.children.length > 0) {
-          const itemW = trackTop.children[0].offsetWidth;
-          const gapPx = parseFloat(getComputedStyle(trackTop).columnGap) || 48;
-          const basePad = parseFloat(getComputedStyle(trackBottom).paddingLeft) || 32;
-          trackBottom.style.paddingLeft = `${basePad + (itemW + gapPx) / 2}px`;
         }
 
         // 初回だけ、カードの列が右側から流れ込んでくる入場演出を付ける
