@@ -156,6 +156,14 @@
       100% { transform: translateY(0) scale(1); opacity: 1; }
     }
     .notify-pop { animation: notify-pop 0.45s cubic-bezier(0.22, 1.4, 0.36, 1) both; }
+    @keyframes shake-x {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-7px); }
+      40% { transform: translateX(7px); }
+      60% { transform: translateX(-5px); }
+      80% { transform: translateX(5px); }
+    }
+    .shake-x { animation: shake-x 0.35s ease; }
     .forging-scanline {
       position: absolute;
       left: 0;
@@ -628,6 +636,20 @@
   <!-- 3. トースト通知バー -->
 
   <!-- 2.5 設定モーダル (スタッフ用) -->
+  <!-- 設定用パスワード (スタッフのみが開けるようにする簡易ロック) -->
+  <div id="password-modal" class="hidden fixed inset-0 z-[65] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="password-panel w-full max-w-xs rounded-3xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+      <h3 class="font-display text-base font-black text-white mb-1">🔒 スタッフ<ruby>専用<rt>せんよう</rt></ruby></h3>
+      <p class="text-[11px] text-slate-400 mb-4"><ruby>設定<rt>せってい</rt></ruby>を<ruby>開<rt>ひら</rt></ruby>くには パスワードを<ruby>入力<rt>にゅうりょく</rt></ruby>してください</p>
+      <input id="password-input" type="text" autocomplete="off" class="w-full rounded-xl border border-slate-600 bg-slate-950 px-3 py-2.5 text-white text-base font-bold outline-none focus:border-cyan-400" placeholder="パスワード">
+      <p id="password-error" class="hidden text-xs font-bold text-red-400 mt-2">パスワードが ちがいます</p>
+      <div class="flex gap-2 mt-4">
+        <button id="btn-password-cancel" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">キャンセル</button>
+        <button id="btn-password-ok" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-md transition active:scale-95"><ruby>開<rt>ひら</rt></ruby>く</button>
+      </div>
+    </div>
+  </div>
+
   <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
     <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-md w-full shadow-2xl">
       <div class="flex items-center justify-between mb-3">
@@ -2831,11 +2853,55 @@
       (function bindSettings() {
         const openBtn = document.getElementById('btn-open-settings');
         const modal = document.getElementById('settings-modal');
+        // 設定はパスワード (6年4組) を入力したスタッフだけが開ける
+        const SETTINGS_PASSWORD = '6年4組';
+        const pwModal = document.getElementById('password-modal');
+        const pwInput = document.getElementById('password-input');
+        const pwError = document.getElementById('password-error');
+        const openSettings = () => {
+          if (modal) modal.classList.remove('hidden');
+          updateAdminModeUI();
+        };
+        const closePasswordPrompt = () => {
+          if (pwModal) pwModal.classList.add('hidden');
+          if (pwInput) pwInput.value = '';
+          if (pwError) pwError.classList.add('hidden');
+        };
+        const tryPassword = () => {
+          if (!pwInput) { openSettings(); return; }
+          if (pwInput.value.trim() === SETTINGS_PASSWORD) {
+            playSound('success');
+            closePasswordPrompt();
+            openSettings();
+          } else {
+            playSound('error');
+            if (pwError) pwError.classList.remove('hidden');
+            const panel = pwModal ? pwModal.querySelector('.password-panel') : null;
+            if (panel) {
+              panel.classList.remove('shake-x');
+              void panel.offsetWidth;
+              panel.classList.add('shake-x');
+            }
+            pwInput.select();
+          }
+        };
         if (openBtn && modal) openBtn.addEventListener('click', () => {
           playSound('pop');
-          modal.classList.remove('hidden');
-          updateAdminModeUI();
+          if (pwModal && pwInput) {
+            pwInput.value = '';
+            if (pwError) pwError.classList.add('hidden');
+            pwModal.classList.remove('hidden');
+            setTimeout(() => pwInput.focus(), 50);
+          } else {
+            openSettings();
+          }
         });
+        const pwOk = document.getElementById('btn-password-ok');
+        const pwCancel = document.getElementById('btn-password-cancel');
+        if (pwOk) pwOk.addEventListener('click', tryPassword);
+        if (pwCancel) pwCancel.addEventListener('click', closePasswordPrompt);
+        if (pwInput) pwInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryPassword(); });
+        if (pwModal) pwModal.addEventListener('click', (e) => { if (e.target === pwModal) closePasswordPrompt(); });
         const closeBtn = document.getElementById('btn-settings-close');
         if (closeBtn && modal) closeBtn.addEventListener('click', () => modal.classList.add('hidden'));
         const toggle = document.getElementById('btn-admin-mode-toggle');
