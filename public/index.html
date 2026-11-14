@@ -387,13 +387,31 @@
           </div>
 
           <!-- 状態B: AI生成中ローディング演出 -->
-          <div id="stage-forging" class="hidden relative z-10 flex flex-col items-center justify-center">
+          <div id="stage-forging" class="hidden relative z-10 flex flex-col md:flex-row items-center justify-center gap-4">
             <div class="relative w-52 h-72 md:w-60 md:h-84 rounded-2xl border-2 border-cyan-400 bg-slate-950/90 overflow-hidden shadow-2xl shadow-cyan-500/40 flex flex-col items-center justify-center p-5 text-center">
               <div class="forging-scanline"></div>
               <div class="w-16 h-16 rounded-full border-4 border-cyan-400 border-t-fuchsia-500 animate-spin mb-4"></div>
               <p class="font-display font-black text-sm tracking-widest text-cyan-300 animate-pulse">SUMMONING...</p>
               <p id="forging-status-text" class="text-xs text-slate-300 mt-2">AIがイラストと<ruby>必殺技<rt>ひっさつわざ</rt></ruby>を<ruby>錬成中<rt>れんせいちゅう</rt></ruby>！</p>
+                      </div>
+
+          <!-- 生成待ち用ミニゲーム: スネーク -->
+          <div id="snake-panel" class="mt-4 md:mt-0 w-60 rounded-2xl border border-emerald-500/40 bg-slate-950/90 p-3 shadow-xl shadow-emerald-500/10">
+            <div class="flex items-center justify-between mb-2">
+              <p class="text-xs font-black text-emerald-300">🐍 スネークゲーム</p>
+              <p class="text-[11px] text-slate-300">スコア <span id="snake-score" class="text-white font-bold">0</span>／ベスト <span id="snake-best" class="text-white font-bold">0</span></p>
             </div>
+            <canvas id="snake-canvas" width="208" height="208" class="w-full rounded-lg border border-slate-700 touch-none" style="aspect-ratio:1/1;background:#020617"></canvas>
+            <p id="snake-msg" class="text-[11px] text-slate-400 mt-1.5 text-center">まってる あいだに あそぼう！🍎をたべると のびるよ</p>
+            <div class="flex items-center justify-center gap-2 mt-2">
+              <button type="button" data-snake-dir="left" class="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-base font-black transition active:scale-95">◀</button>
+              <button type="button" data-snake-dir="up" class="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-base font-black transition active:scale-95">▲</button>
+              <button type="button" data-snake-dir="down" class="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-base font-black transition active:scale-95">▼</button>
+              <button type="button" data-snake-dir="right" class="w-11 h-11 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-base font-black transition active:scale-95">▶</button>
+            </div>
+            <p class="text-[10px] text-slate-500 text-center mt-1.5">キーボードの ↑↓←→ でも うごくよ</p>
+          </div>
+
           </div>
 
           <!-- 状態B': 生成エラー (エラーコードを表示し、カードは作らない) -->
@@ -1836,6 +1854,7 @@
         document.getElementById('preview-ans-3').textContent = '未定';
 
         document.getElementById('stage-placeholder').classList.remove('hidden');
+        stopSnakeGame();
         document.getElementById('stage-forging').classList.add('hidden');
         document.getElementById('stage-completed').classList.add('hidden');
 
@@ -1974,6 +1993,7 @@
       function showGenerateError(genError) {
         document.getElementById('stage-placeholder').classList.add('hidden');
         document.getElementById('stage-completed').classList.add('hidden');
+        stopSnakeGame();
         document.getElementById('stage-forging').classList.add('hidden');
         const errEl = document.getElementById('stage-error');
         document.getElementById('error-code').textContent = genError.code || 'E100';
@@ -1990,6 +2010,178 @@
         document.getElementById('btn-error-reset').onclick = () => { location.reload(); };
       }
 
+      // ============ スネークゲーム (カード生成の待ち時間用) ============
+      const snakeGame = {
+        timer: null, restartTimer: null, alive: false,
+        grid: 16, cell: 13,
+        snake: [], dir: { x: 1, y: 0 }, nextDir: null, food: null,
+        score: 0, best: Number(localStorage.getItem('booth-snake-best') || 0)
+      };
+      function snakeDraw() {
+        const canvas = document.getElementById('snake-canvas');
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        const { grid, cell } = snakeGame;
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = 'rgba(148,163,184,0.08)';
+        ctx.lineWidth = 1;
+        for (let i = 1; i < grid; i++) {
+          ctx.beginPath(); ctx.moveTo(i * cell + 0.5, 0); ctx.lineTo(i * cell + 0.5, canvas.height); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(0, i * cell + 0.5); ctx.lineTo(canvas.width, i * cell + 0.5); ctx.stroke();
+        }
+        if (snakeGame.food) {
+          const { x, y } = snakeGame.food;
+          ctx.font = `${cell + 3}px serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('🍎', x * cell + cell / 2, y * cell + cell / 2 + 1);
+        }
+        snakeGame.snake.forEach((seg, idx) => {
+          const isHead = idx === 0;
+          ctx.fillStyle = isHead ? '#34d399' : (idx % 2 ? '#10b981' : '#0ea573');
+          const pad = isHead ? 0.5 : 1.5;
+          ctx.beginPath();
+          ctx.roundRect(seg.x * cell + pad, seg.y * cell + pad, cell - pad * 2, cell - pad * 2, isHead ? 4 : 3);
+          ctx.fill();
+          if (isHead) {
+            ctx.fillStyle = '#022c22';
+            const cx = seg.x * cell + cell / 2;
+            const cy = seg.y * cell + cell / 2;
+            const ex = snakeGame.dir.x * 2.2;
+            const ey = snakeGame.dir.y * 2.2;
+            const px = snakeGame.dir.y !== 0 ? 3 : 0;
+            const py = snakeGame.dir.x !== 0 ? 3 : 0;
+            ctx.beginPath(); ctx.arc(cx + ex + px, cy + ey + py, 1.6, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(cx + ex - px, cy + ey - py, 1.6, 0, Math.PI * 2); ctx.fill();
+          }
+        });
+      }
+      function snakePlaceFood() {
+        const { grid, snake } = snakeGame;
+        const occupied = new Set(snake.map((s) => `${s.x},${s.y}`));
+        const free = [];
+        for (let x = 0; x < grid; x++) for (let y = 0; y < grid; y++) {
+          if (!occupied.has(`${x},${y}`)) free.push({ x, y });
+        }
+        snakeGame.food = free.length ? free[Math.floor(Math.random() * free.length)] : null;
+      }
+      function snakeUpdateScore() {
+        const scoreEl = document.getElementById('snake-score');
+        const bestEl = document.getElementById('snake-best');
+        if (scoreEl) scoreEl.textContent = String(snakeGame.score);
+        if (bestEl) bestEl.textContent = String(snakeGame.best);
+      }
+      function snakeReset() {
+        snakeGame.snake = [{ x: 7, y: 8 }, { x: 6, y: 8 }, { x: 5, y: 8 }];
+        snakeGame.dir = { x: 1, y: 0 };
+        snakeGame.nextDir = null;
+        snakeGame.score = 0;
+        snakePlaceFood();
+        snakeUpdateScore();
+        const msg = document.getElementById('snake-msg');
+        if (msg) msg.textContent = 'まってる あいだに あそぼう！🍎をたべると のびるよ';
+        snakeDraw();
+      }
+      function snakeGameOver() {
+        snakeGame.best = Math.max(snakeGame.best, snakeGame.score);
+        localStorage.setItem('booth-snake-best', String(snakeGame.best));
+        snakeUpdateScore();
+        const msg = document.getElementById('snake-msg');
+        if (msg) msg.textContent = `ゲームオーバー！ スコア ${snakeGame.score} 🎉 もう一回はじまるよ`;
+        playSound('error');
+        snakeGame.restartTimer = setTimeout(() => { if (snakeGame.alive) snakeReset(); }, 1200);
+      }
+      function snakeStep() {
+        if (snakeGame.nextDir) {
+          snakeGame.dir = snakeGame.nextDir;
+          snakeGame.nextDir = null;
+        }
+        const head = snakeGame.snake[0];
+        const nx = head.x + snakeGame.dir.x;
+        const ny = head.y + snakeGame.dir.y;
+        const hitWall = nx < 0 || ny < 0 || nx >= snakeGame.grid || ny >= snakeGame.grid;
+        const hitSelf = snakeGame.snake.some((s) => s.x === nx && s.y === ny);
+        if (hitWall || hitSelf) {
+          snakeGameOver();
+          return;
+        }
+        snakeGame.snake.unshift({ x: nx, y: ny });
+        if (snakeGame.food && nx === snakeGame.food.x && ny === snakeGame.food.y) {
+          snakeGame.score += 1;
+          playSound('pop');
+          snakeUpdateScore();
+          snakePlaceFood();
+        } else {
+          snakeGame.snake.pop();
+        }
+        snakeDraw();
+      }
+      function startSnakeGame() {
+        if (snakeGame.timer) return;
+        snakeReset();
+        snakeGame.alive = true;
+        snakeGame.timer = setInterval(snakeStep, 135);
+      }
+      function stopSnakeGame() {
+        if (snakeGame.timer) {
+          clearInterval(snakeGame.timer);
+          snakeGame.timer = null;
+        }
+        if (snakeGame.restartTimer) {
+          clearTimeout(snakeGame.restartTimer);
+          snakeGame.restartTimer = null;
+        }
+        snakeGame.alive = false;
+      }
+      function snakeSetDir(x, y) {
+        if (!snakeGame.alive) return;
+        const d = snakeGame.nextDir || snakeGame.dir;
+        if (d.x === -x && d.y === -y) return;
+        if (d.x === x && d.y === y) return;
+        snakeGame.nextDir = { x, y };
+      }
+      (function setupSnakeGame() {
+        const dirs = { left: [-1, 0], up: [0, -1], down: [0, 1], right: [1, 0] };
+        document.querySelectorAll('[data-snake-dir]').forEach((btn) => {
+          btn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            const d = dirs[btn.getAttribute('data-snake-dir')];
+            if (d) snakeSetDir(d[0], d[1]);
+          });
+        });
+        document.addEventListener('keydown', (e) => {
+          const forging = document.getElementById('stage-forging');
+          if (!forging || forging.classList.contains('hidden') || !snakeGame.alive) return;
+          const map = { ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowRight: [1, 0], a: [-1, 0], w: [0, -1], s: [0, 1], d: [1, 0] };
+          const d = map[e.key];
+          if (d) {
+            e.preventDefault();
+            snakeSetDir(d[0], d[1]);
+          }
+        });
+        const canvas = document.getElementById('snake-canvas');
+        if (canvas) {
+          let touchStart = null;
+          canvas.addEventListener('touchstart', (e) => {
+            const t = e.changedTouches[0];
+            touchStart = { x: t.clientX, y: t.clientY };
+          }, { passive: true });
+          canvas.addEventListener('touchend', (e) => {
+            if (!touchStart) return;
+            const t = e.changedTouches[0];
+            const dx = t.clientX - touchStart.x;
+            const dy = t.clientY - touchStart.y;
+            touchStart = null;
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+            if (Math.abs(dx) > Math.abs(dy)) snakeSetDir(dx > 0 ? 1 : -1, 0);
+            else snakeSetDir(0, dy > 0 ? 1 : -1);
+          }, { passive: true });
+        }
+        snakeUpdateScore();
+        window.__snake = { game: snakeGame, start: startSnakeGame, stop: stopSnakeGame };
+      })();
+
       async function generateAndRevealCard() {
         playSound('forge');
         document.getElementById('stage-placeholder').classList.add('hidden');
@@ -1998,6 +2190,7 @@
         errEl0.classList.add('hidden');
         errEl0.classList.remove('flex');
         document.getElementById('stage-forging').classList.remove('hidden');
+        startSnakeGame();
 
         const { role, features, styleAndBg } = state.answers;
         let generatedMeta = null;
@@ -2066,6 +2259,7 @@
         saveCardPngToStorage(cardObj, mainCanvas);
 
         // ステージ切替＆祝福演出
+        stopSnakeGame();
         document.getElementById('stage-forging').classList.add('hidden');
         document.getElementById('stage-completed').classList.remove('hidden');
         document.getElementById('btn-zoom-photo').disabled = false;
