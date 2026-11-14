@@ -156,15 +156,6 @@
       100% { transform: translateY(0) scale(1); opacity: 1; }
     }
     .notify-pop { animation: notify-pop 0.45s cubic-bezier(0.22, 1.4, 0.36, 1) both; }
-    @keyframes pack-idle { 0%, 100% { transform: rotate(-1.4deg) translateY(0); } 50% { transform: rotate(1.4deg) translateY(-7px); } }
-    .pack-idle { animation: pack-idle 2.2s ease-in-out infinite; }
-    @keyframes pack-shake { 0%, 100% { transform: translateX(0) rotate(0deg); } 20% { transform: translateX(-9px) rotate(-2deg); } 40% { transform: translateX(9px) rotate(2deg); } 60% { transform: translateX(-7px) rotate(-1.5deg); } 80% { transform: translateX(7px) rotate(1.5deg); } }
-    .pack-shaking { animation: pack-shake 0.45s ease-in-out; }
-    .pack-opening { transition: transform 0.45s ease-in, opacity 0.45s ease-in; transform: scale(1.7) rotate(3deg) !important; opacity: 0; }
-    .pack-shine { background: linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.35) 48%, transparent 62%); background-size: 250% 100%; animation: pack-shine-move 2.6s linear infinite; }
-    @keyframes pack-shine-move { 0% { background-position: 120% 0; } 100% { background-position: -120% 0; } }
-    .pack-particle { position: absolute; font-size: 22px; pointer-events: none; animation: pack-particle-fly 0.85s ease-out forwards; }
-    @keyframes pack-particle-fly { to { transform: translate(var(--dx), var(--dy)) rotate(160deg) scale(0.4); opacity: 0; } }
     @keyframes shake-x {
       0%, 100% { transform: translateX(0); }
       20% { transform: translateX(-7px); }
@@ -437,22 +428,6 @@
 
           <!-- 状態C: 完成したトレーディングカード (3Dチルト＆ホログラム) -->
           <div id="stage-completed" class="hidden relative z-10 h-full w-full flex items-center justify-center p-1">
-            <!-- 開封演出: 完成直後はパックで隠し、タップで開封する -->
-            <div id="pack-overlay" class="hidden absolute inset-0 z-30 flex items-center justify-center">
-              <button id="pack-visual" type="button" class="pack-idle relative block rounded-2xl shadow-[0_0_60px_rgba(245,158,11,0.45)] overflow-hidden" style="aspect-ratio: 750 / 1050; height: 94%;">
-                <span class="absolute inset-0 bg-gradient-to-br from-indigo-600 via-purple-600 to-fuchsia-600"></span>
-                <span class="absolute inset-x-0 top-0 h-7 bg-[repeating-linear-gradient(45deg,rgba(255,255,255,0.28)_0_8px,transparent_8px_16px)] border-b border-white/30"></span>
-                <span class="absolute inset-x-0 bottom-0 h-7 bg-[repeating-linear-gradient(45deg,rgba(255,255,255,0.28)_0_8px,transparent_8px_16px)] border-t border-white/30"></span>
-                <span class="pack-shine absolute inset-0"></span>
-                <span class="absolute inset-0 flex flex-col items-center justify-center gap-3 p-4 text-center">
-                  <span class="text-5xl md:text-6xl">🎁</span>
-                  <span class="font-display font-black text-white text-lg md:text-2xl tracking-widest drop-shadow">CARD PACK</span>
-                  <span class="text-white text-sm md:text-base font-black bg-white/20 border border-white/40 rounded-full px-4 py-1.5">タップして <ruby>開封<rt>かいふう</rt></ruby>！</span>
-                  <span class="text-white/80 text-[11px] md:text-xs font-bold">どんなカードが 入っているかな？</span>
-                </span>
-              </button>
-              <div id="pack-particles" class="pointer-events-none absolute inset-0 overflow-hidden"></div>
-            </div>
             <div id="tilt-wrapper" class="card-3d-wrapper h-full max-h-full flex items-center justify-center cursor-grab active:cursor-grabbing">
               <div id="tilt-card" class="card-3d-inner relative rounded-2xl shadow-[0_0_45px_rgba(56,189,248,0.45)] overflow-hidden" style="aspect-ratio: 750 / 1050; height: 100%; max-height: 100%; width: auto;">
                 <!-- 高精細 750x1050 Canvas -->
@@ -2109,62 +2084,6 @@
         document.getElementById('btn-error-reset').onclick = () => { location.reload(); };
       }
 
-      // ============ 開封演出 (カードパック) ============
-      let packOpening = false;
-      function showPackOverlay() {
-        const overlay = document.getElementById('pack-overlay');
-        const visual = document.getElementById('pack-visual');
-        if (!overlay || !visual) return;
-        packOpening = false;
-        visual.classList.remove('pack-opening', 'pack-shaking');
-        visual.classList.add('pack-idle');
-        overlay.classList.remove('hidden');
-      }
-      function spawnPackParticles() {
-        const box = document.getElementById('pack-particles');
-        if (!box) return;
-        box.innerHTML = '';
-        const glyphs = ['⭐', '✨', '🎉', '💫', '🌟'];
-        for (let i = 0; i < 14; i++) {
-          const s = document.createElement('span');
-          s.className = 'pack-particle';
-          s.textContent = glyphs[i % glyphs.length];
-          s.style.left = '50%';
-          s.style.top = '45%';
-          const ang = (Math.PI * 2 * i) / 14 + Math.random() * 0.4;
-          const dist = 120 + Math.random() * 140;
-          s.style.setProperty('--dx', `${Math.cos(ang) * dist}px`);
-          s.style.setProperty('--dy', `${Math.sin(ang) * dist}px`);
-          box.append(s);
-        }
-        setTimeout(() => { box.innerHTML = ''; }, 950);
-      }
-      function openPack() {
-        if (packOpening) return;
-        const overlay = document.getElementById('pack-overlay');
-        const visual = document.getElementById('pack-visual');
-        if (!overlay || !visual || overlay.classList.contains('hidden')) return;
-        packOpening = true;
-        playSound('pop');
-        visual.classList.remove('pack-idle');
-        visual.classList.add('pack-shaking');
-        setTimeout(() => {
-          spawnPackParticles();
-          visual.classList.remove('pack-shaking');
-          visual.classList.add('pack-opening');
-          const cardObj = state.currentCard;
-          if (cardObj) {
-            playSound('fanfare', cardObj.rarity);
-            launchConfetti(cardObj.rarity);
-          }
-          setTimeout(() => {
-            overlay.classList.add('hidden');
-            visual.classList.remove('pack-opening');
-            packOpening = false;
-          }, 480);
-        }, 460);
-      }
-
       async function generateAndRevealCard() {
         playSound('forge');
         document.getElementById('stage-placeholder').classList.add('hidden');
@@ -2247,13 +2166,14 @@
         document.getElementById('btn-remove-card').disabled = false;
         document.getElementById('btn-regen-image').disabled = false;
 
-        showPackOverlay();
+        playSound('fanfare', cardObj.rarity);
         showDoneNotification(cardObj, mainCanvas);
+        launchConfetti(cardObj.rarity);
 
         const rTheme = RARITY_CONFIG[cardObj.rarity] || RARITY_CONFIG[3];
         appendChatMessage(
           'mc',
-          `🎉 <strong>カードが完成しました！！</strong><br>🎁 パックをタップして<ruby>開封<rt>かいふう</rt></ruby>してね！<br>
+          `🎉 <strong>カードが完成しました！！</strong><br>
           <div class="mt-2 p-2.5 rounded-xl bg-slate-950/90 border border-cyan-500/40 space-y-1 text-xs">
             <div>📛 <span class="text-slate-400">キャラクター名：</span><strong class="text-white text-sm">${escapeHtml(cardObj.name)}</strong></div>
             <div>✨ <span class="text-slate-400">レアリティ：</span><strong style="color:${rTheme.primary}">${rTheme.stars}（${rTheme.code}）</strong></div>
@@ -2882,9 +2802,6 @@
             btn.innerHTML = originalLabel;
           }
         });
-
-        const packVisualBtn = document.getElementById('pack-visual');
-        if (packVisualBtn) packVisualBtn.addEventListener('click', openPack);
 
         document.getElementById('btn-zoom-photo').addEventListener('click', () => {
           playSound('pop');
