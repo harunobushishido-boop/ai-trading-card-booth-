@@ -150,6 +150,12 @@
     /* ふりがな: 設定でオフにすると読み仮名だけ隠れる */
     #booth-app:not(.furigana-on) rt, #showcase-app:not(.furigana-on) rt { display: none; }
     #booth-app rt, #showcase-app rt { font-size: 0.52em; color: #a5f3fc; letter-spacing: 0.02em; }
+    @keyframes notify-pop {
+      0% { transform: translateY(-18px) scale(0.92); opacity: 0; }
+      55% { transform: translateY(3px) scale(1.03); opacity: 1; }
+      100% { transform: translateY(0) scale(1); opacity: 1; }
+    }
+    .notify-pop { animation: notify-pop 0.45s cubic-bezier(0.22, 1.4, 0.36, 1) both; }
     .forging-scanline {
       position: absolute;
       left: 0;
@@ -688,6 +694,18 @@
 
   <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
+  <!-- 完成通知: カードができたら画像付きで知らせる -->
+  <div id="done-notify" class="hidden fixed left-1/2 top-4 z-[70] -translate-x-1/2 cursor-pointer">
+    <div class="notify-pop flex items-center gap-3 rounded-2xl border-2 border-amber-300 bg-slate-900/95 py-3 pl-3 pr-5 shadow-2xl shadow-amber-500/30 backdrop-blur-md">
+      <img id="done-notify-img" class="h-20 w-14 rounded-lg border border-white/25 object-cover" alt="できたカード">
+      <div class="min-w-0">
+        <p class="font-display text-sm font-black tracking-wider text-amber-300">🎉 カードができたよ！</p>
+        <p id="done-notify-name" class="mt-0.5 truncate text-base font-bold text-white"></p>
+        <p id="done-notify-sub" class="text-[11px] text-slate-300"></p>
+      </div>
+    </div>
+  </div>
+
   <!-- =====================================================================
        メインアプリケーションロジック (Vanilla JS)
        ===================================================================== -->
@@ -961,6 +979,41 @@
             node.replaceWith(...Array.from(span.childNodes));
           }
         }
+      }
+
+      // 完成通知: 生成が終わったらカード画像付きの通知を出す (タップで閉じる)
+      let doneNotifyTimer = null;
+      function showDoneNotification(cardObj, cardCanvas) {
+        const box = document.getElementById('done-notify');
+        if (!box || !cardObj) return;
+        let imgUrl = cardObj.imageDataUrl || '';
+        try {
+          if (cardCanvas) imgUrl = cardCanvas.toDataURL('image/png');
+        } catch (_) { /* キャンバスが使えない場合はイラスト画像で代用 */ }
+        const img = document.getElementById('done-notify-img');
+        if (img && imgUrl) img.src = imgUrl;
+        const nameEl = document.getElementById('done-notify-name');
+        if (nameEl) {
+          nameEl.innerHTML = annotateFurigana(escapeHtml(cardObj.name || ''));
+          enhanceFuriganaIn(nameEl);
+        }
+        const subEl = document.getElementById('done-notify-sub');
+        if (subEl) subEl.textContent = `レアリティ ★${cardObj.rarity || 1} ・ 展示モニターにも出たよ！`;
+        box.classList.remove('hidden');
+        const inner = box.firstElementChild;
+        if (inner) {
+          inner.classList.remove('notify-pop');
+          void inner.offsetWidth;
+          inner.classList.add('notify-pop');
+        }
+        if (doneNotifyTimer) clearTimeout(doneNotifyTimer);
+        doneNotifyTimer = setTimeout(() => box.classList.add('hidden'), 6500);
+        // OS通知の許可が既にある場合だけ、そちらにも出す (許可は求めない)
+        try {
+          if ('Notification' in window && Notification.permission === 'granted') {
+            new Notification('🎉 カードができたよ！', { body: cardObj.name || '', icon: imgUrl || undefined });
+          }
+        } catch (_) { /* OS通知は任意 */ }
       }
 
       function showToast(message, variant = 'info') {
@@ -2267,6 +2320,7 @@
         document.getElementById('btn-regen-image').disabled = false;
 
         playSound('fanfare', cardObj.rarity);
+        showDoneNotification(cardObj, mainCanvas);
         launchConfetti(cardObj.rarity);
 
         const rTheme = RARITY_CONFIG[cardObj.rarity] || RARITY_CONFIG[3];
@@ -2726,6 +2780,14 @@
           document.getElementById('modal-holo-overlay'),
           document.getElementById('modal-holo-prism')
         );
+
+        const doneNotify = document.getElementById('done-notify');
+        if (doneNotify) {
+          doneNotify.addEventListener('click', () => {
+            doneNotify.classList.add('hidden');
+            if (doneNotifyTimer) clearTimeout(doneNotifyTimer);
+          });
+        }
 
         probeFuriganaApi();
 

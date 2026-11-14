@@ -44,6 +44,27 @@ const HORDE_MAX_WAIT_MS = Number(process.env.HORDE_MAX_WAIT_MS) || 150000;
 // 画像生成APIの試行順 (環境変数 IMAGE_PROVIDER_ORDER で変更可: cloudflare / pollinations / horde / gemini)
 const IMAGE_PROVIDER_ORDER = (process.env.IMAGE_PROVIDER_ORDER || 'cloudflare,pollinations,horde,gemini')
   .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+// 優先候補がこの時間 (既定120秒) たっても終わらない場合、止めずに予備候補を並列で開始し、
+// 先に終わった方を採用する (敗者は中止する)。IMAGE_RACE_STAGGER_MS で変更可。
+const IMAGE_RACE_STAGGER_MS = Math.max(0, Number(process.env.IMAGE_RACE_STAGGER_MS ?? 120000) || 0);
+
+// 外部の中止シグナルと制限時間を合成したシグナルを作る (レース敗者の中止 + 従来の制限時間)
+function makeCombinedSignal(externalSignal, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener('abort', onAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    cleanup() {
+      clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener('abort', onAbort);
+    }
+  };
+}
 
 // Filebase (S3互換ストレージ)。学校利用向け: スマホ撮影・ダウンロードの代わりに
 // 完成カードをバケットへ自動保存する。キーはRenderの環境変数でのみ設定する。
@@ -309,7 +330,7 @@ async function geminiTextConfig(role, features, styleAndBg, rarityHint) {
   throw lastErr || new Error('gemini text failed');
 }
 
-async function geminiImage(imagePrompt) {
+async function geminiImage(imagePrompt, externalSignal) {
   for (const model of GEMINI_IMAGE_MODELS) {
     try {
       const res = await fetch(
@@ -321,6 +342,7 @@ async function geminiImage(imagePrompt) {
             contents: [{ parts: [{ text: imagePrompt }] }],
             generationConfig: { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '4:3' } },
           }),
+          signal: externalSignal,
         }
       );
       if (!res.ok) throw new Error(`gemini image status ${res.status}`);
@@ -343,14 +365,13 @@ async function geminiImage(imagePrompt) {
 
 /* --------------------------- Cloudflare Workers AI --------------------------- */
 
-async function cloudflareImage(imagePrompt) {
+async function cloudflareImage(imagePrompt, externalSignal) {
   const url = `${CF_API_BASE}/client/v4/accounts/${encodeURIComponent(CF_ACCOUNT_ID)}/ai/run/${CF_AI_MODEL}`;
   const isFlux = CF_AI_MODEL.includes('flux');
   const body = isFlux
     ? { prompt: imagePrompt, steps: 4 }
     : { prompt: imagePrompt, width: 1024, height: 768 };
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 60000);
+  const combined = makeCombinedSignal(externalSignal, 60000);
   let res;
   try {
     res = await fetch(url, {
@@ -360,10 +381,10 @@ async function cloudflareImage(imagePrompt) {
         Authorization: `Bearer ${CF_API_TOKEN}`,
       },
       body: JSON.stringify(body),
-      signal: controller.signal,
+      signal: combined.signal,
     });
   } finally {
-    clearTimeout(timer);
+    combined.cleanup();
   }
   if (!res.ok) throw new Error(`cloudflare status ${res.status}`);
   const contentType = res.headers.get('content-type') || '';
@@ -382,18 +403,17 @@ async function cloudflareImage(imagePrompt) {
  * Pollinations で画像生成する (キー不要)。URLにプロンプトを入れるGET方式。
  * 匿名利用はレート制限があり、画像右下に小さなロゴが入ることがある。
  */
-async function pollinationsImage(imagePrompt) {
+async function pollinationsImage(imagePrompt, externalSignal) {
   const seed = Math.floor(Math.random() * 1000000);
   const params = new URLSearchParams({ width: '1024', height: '768', seed: String(seed), model: 'flux', nologo: 'true' });
   if (POLLINATIONS_TOKEN) params.set('token', POLLINATIONS_TOKEN);
   const url = `${POLLINATIONS_BASE}/prompt/${encodeURIComponent(imagePrompt)}?${params.toString()}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 60000);
+  const combined = makeCombinedSignal(externalSignal, 60000);
   let res;
   try {
-    res = await fetch(url, { signal: controller.signal });
+    res = await fetch(url, { signal: combined.signal });
   } finally {
-    clearTimeout(timer);
+    combined.cleanup();
   }
   if (!res.ok) throw new Error(`pollinations status ${res.status}`);
   const contentType = (res.headers.get('content-type') || 'image/jpeg').split(';')[0];
@@ -408,8 +428,18 @@ async function pollinationsImage(imagePrompt) {
  * 非同期キュー方式: 送信 → 完了をポーリング → 画像URLを取得する。
  * 匿名キーは最大512x512、混雑時は順番待ちが長い (実測で約1〜2分)。
  */
-async function hordeImage(imagePrompt) {
+async function hordeImage(imagePrompt, externalSignal) {
   const headers = { apikey: HORDE_API_KEY, 'Content-Type': 'application/json', 'Client-Agent': 'ai-trading-card-booth:1.0' };
+  const throwIfAborted = (jobId) => {
+    if (externalSignal && externalSignal.aborted) {
+      // レース敗者になったら Horde 側のジョブも取り消す (fire-and-forget)
+      if (jobId) {
+        fetch(`${HORDE_API_BASE}/api/v2/generate/status/${jobId}`, { method: 'DELETE', headers: { apikey: HORDE_API_KEY } }).catch(() => {});
+      }
+      throw new Error('horde aborted (race lost)');
+    }
+  };
+  throwIfAborted(null);
   const submit = await fetch(`${HORDE_API_BASE}/api/v2/generate/async`, {
     method: 'POST',
     headers,
@@ -421,6 +451,7 @@ async function hordeImage(imagePrompt) {
       models: ['stable_diffusion'],
       r2: true,
     }),
+    signal: externalSignal,
   });
   if (!submit.ok) throw new Error(`horde submit status ${submit.status}`);
   const { id } = await submit.json();
@@ -428,20 +459,22 @@ async function hordeImage(imagePrompt) {
   const deadline = Date.now() + HORDE_MAX_WAIT_MS;
   for (;;) {
     await new Promise((r) => setTimeout(r, 5000));
-    const chkRes = await fetch(`${HORDE_API_BASE}/api/v2/generate/check/${id}`, { headers: { 'Client-Agent': 'ai-trading-card-booth:1.0' } });
+    throwIfAborted(id);
+    const chkRes = await fetch(`${HORDE_API_BASE}/api/v2/generate/check/${id}`, { headers: { 'Client-Agent': 'ai-trading-card-booth:1.0' }, signal: externalSignal });
     if (!chkRes.ok) throw new Error(`horde check status ${chkRes.status}`);
     const chk = await chkRes.json();
     if (chk.faulted) throw new Error('horde job faulted');
     if (chk.done) break;
     if (Date.now() > deadline) throw new Error(`horde timeout (${Math.round(HORDE_MAX_WAIT_MS / 1000)}s)`);
   }
-  const stRes = await fetch(`${HORDE_API_BASE}/api/v2/generate/status/${id}`, { headers: { 'Client-Agent': 'ai-trading-card-booth:1.0' } });
+  throwIfAborted(id);
+  const stRes = await fetch(`${HORDE_API_BASE}/api/v2/generate/status/${id}`, { headers: { 'Client-Agent': 'ai-trading-card-booth:1.0' }, signal: externalSignal });
   if (!stRes.ok) throw new Error(`horde status status ${stRes.status}`);
   const st = await stRes.json();
   const imgUrl = st && st.generations && st.generations[0] && st.generations[0].img;
   if (!imgUrl) throw new Error('horde: no image in status');
   if (imgUrl.startsWith('data:')) return imgUrl;
-  const imgRes = await fetch(imgUrl);
+  const imgRes = await fetch(imgUrl, { signal: externalSignal });
   if (!imgRes.ok) throw new Error(`horde image fetch status ${imgRes.status}`);
   const contentType = (imgRes.headers.get('content-type') || 'image/webp').split(';')[0];
   const buf = Buffer.from(await imgRes.arrayBuffer());
@@ -450,42 +483,94 @@ async function hordeImage(imagePrompt) {
 }
 
 /**
- * 画像生成APIを IMAGE_PROVIDER_ORDER の順に試し、最初に成功したものを返す。
- * 制限 (429等) や障害で1つがダメでも、次のAPIへ自動で切り替わる。
- * 戻り値: { image, provider, errors: { cloudflare, pollinations, gemini } }
+ * 画像生成APIを IMAGE_PROVIDER_ORDER の優先順に使う。
+ * 基本は優先候補だけで生成するが、その候補が IMAGE_RACE_STAGGER_MS (既定120秒)
+ * たっても終わらない場合は、優先候補を止めずに予備候補を並列で開始する。
+ * 先に生成が終わった方を採用し、まだ生成中の敗者は中止する。
+ * 明らかな失敗 (エラー応答など) の場合は 120秒待たず即次の候補へ切り替える。
+ * 戻り値: { image, provider, errors: { cloudflare, pollinations, horde, gemini } }
  */
 async function generateImageWithFallbacks(imagePrompt) {
   const errors = { cloudflare: '', pollinations: '', horde: '', gemini: '' };
+  const providerFns = { cloudflare: cloudflareImage, pollinations: pollinationsImage, horde: hordeImage, gemini: geminiImage };
+  const providerNames = { cloudflare: 'cloudflare-workers-ai', pollinations: 'pollinations', horde: 'ai-horde', gemini: 'gemini-image' };
+  const emptyErrors = {
+    cloudflare: 'Cloudflareが画像を返しませんでした',
+    pollinations: 'Pollinationsが画像を返しませんでした',
+    horde: 'Hordeが画像を返しませんでした',
+    gemini: 'Geminiが画像を返しませんでした'
+  };
+  const runnable = [];
   for (const provider of IMAGE_PROVIDER_ORDER) {
-    try {
-      if (provider === 'cloudflare') {
-        if (!CF_ACCOUNT_ID || !CF_API_TOKEN) { errors.cloudflare = 'Cloudflare未設定'; continue; }
-        const image = await cloudflareImage(imagePrompt);
-        if (image) return { image, provider: 'cloudflare-workers-ai', errors };
-        errors.cloudflare = 'Cloudflareが画像を返しませんでした';
-      } else if (provider === 'pollinations') {
-        const image = await pollinationsImage(imagePrompt);
-        if (image) return { image, provider: 'pollinations', errors };
-        errors.pollinations = 'Pollinationsが画像を返しませんでした';
-      } else if (provider === 'horde') {
-        const image = await hordeImage(imagePrompt);
-        if (image) return { image, provider: 'ai-horde', errors };
-        errors.horde = 'Hordeが画像を返しませんでした';
-      } else if (provider === 'gemini') {
-        if (!GEMINI_API_KEY) { errors.gemini = 'Gemini未設定'; continue; }
-        const image = await geminiImage(imagePrompt);
-        if (image) return { image, provider: 'gemini-image', errors };
-        errors.gemini = 'Geminiが画像を返しませんでした';
-      }
-    } catch (err) {
-      if (provider === 'cloudflare') errors.cloudflare = err.message;
-      else if (provider === 'pollinations') errors.pollinations = err.message;
-      else if (provider === 'horde') errors.horde = err.message;
-      else if (provider === 'gemini') errors.gemini = err.message;
-      console.error(`image provider ${provider} error:`, err.message);
-    }
+    if (!providerFns[provider]) continue;
+    if (provider === 'cloudflare' && (!CF_ACCOUNT_ID || !CF_API_TOKEN)) { errors.cloudflare = 'Cloudflare未設定'; continue; }
+    if (provider === 'gemini' && !GEMINI_API_KEY) { errors.gemini = 'Gemini未設定'; continue; }
+    runnable.push(provider);
   }
-  return { image: null, provider: 'none', errors };
+  if (runnable.length === 0) return { image: null, provider: 'none', errors };
+
+  return await new Promise((resolve) => {
+    let settled = false;
+    let started = 0;
+    let finishedCount = 0;
+    const controllers = new Map();
+    const staggerTimers = new Map();
+
+    const clearStaggers = () => {
+      for (const t of staggerTimers.values()) clearTimeout(t);
+      staggerTimers.clear();
+    };
+
+    const startNext = () => {
+      if (settled || started >= runnable.length) return;
+      const provider = runnable[started];
+      started += 1;
+      const controller = new AbortController();
+      controllers.set(provider, controller);
+      // この候補が制限時間内に終わらなければ、次の候補を並列で開始する
+      if (started < runnable.length && IMAGE_RACE_STAGGER_MS > 0) {
+        staggerTimers.set(provider, setTimeout(() => {
+          staggerTimers.delete(provider);
+          console.log(`[image-race] ${provider} が ${Math.round(IMAGE_RACE_STAGGER_MS / 1000)}秒を超えたため予備候補を並列開始`);
+          startNext();
+        }, IMAGE_RACE_STAGGER_MS));
+      }
+      (async () => {
+        try {
+          const image = await providerFns[provider](imagePrompt, controller.signal);
+          if (!image) throw new Error(emptyErrors[provider]);
+          if (settled) return;
+          settled = true;
+          clearStaggers();
+          // 採用決定: まだ生成中の敗者は中止する
+          for (const [p, c] of controllers) {
+            if (p !== provider) c.abort();
+          }
+          console.log(`[image-race] winner: ${provider}`);
+          resolve({ image, provider: providerNames[provider], errors });
+        } catch (err) {
+          const t = staggerTimers.get(provider);
+          if (t) { clearTimeout(t); staggerTimers.delete(provider); }
+          if (settled) return;
+          if (!controller.signal.aborted) {
+            errors[provider] = err.message;
+            console.error(`image provider ${provider} error:`, err.message);
+          }
+          finishedCount += 1;
+          if (settled) return;
+          if (started < runnable.length) {
+            // 失敗したら待たずに次の候補を開始する
+            startNext();
+          } else if (finishedCount >= started) {
+            // 開始した候補が全て失敗した
+            resolve({ image: null, provider: 'none', errors });
+          }
+        }
+      })();
+    };
+
+    startNext();
+  });
 }
 
 function imageErrorsDetail(errors) {
