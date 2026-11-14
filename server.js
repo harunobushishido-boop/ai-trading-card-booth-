@@ -66,6 +66,42 @@ function makeCombinedSignal(externalSignal, timeoutMs) {
   };
 }
 
+// 設定画面から変更できる実行時設定。初期値は環境変数、変更は /tmp に保存され、
+// サーバーの再起動で環境変数の初期値に戻る。
+const IMAGE_PROVIDER_KEYS = ['cloudflare', 'pollinations', 'horde', 'gemini'];
+const runtimeSettings = {
+  imageOrder: IMAGE_PROVIDER_ORDER.filter((p) => IMAGE_PROVIDER_KEYS.includes(p)),
+  imageEnabled: { cloudflare: true, pollinations: true, horde: true, gemini: true },
+  raceStaggerMs: IMAGE_RACE_STAGGER_MS,
+};
+for (const k of IMAGE_PROVIDER_KEYS) {
+  if (!runtimeSettings.imageOrder.includes(k)) runtimeSettings.imageOrder.push(k);
+}
+const RUNTIME_SETTINGS_FILE = '/tmp/booth-settings.json';
+try {
+  const saved = JSON.parse(fs.readFileSync(RUNTIME_SETTINGS_FILE, 'utf8'));
+  if (Array.isArray(saved.imageOrder)) {
+    const order = [...new Set(saved.imageOrder.filter((p) => IMAGE_PROVIDER_KEYS.includes(p)))];
+    for (const k of IMAGE_PROVIDER_KEYS) if (!order.includes(k)) order.push(k);
+    if (order.length) runtimeSettings.imageOrder = order;
+  }
+  if (saved.imageEnabled && typeof saved.imageEnabled === 'object') {
+    for (const k of IMAGE_PROVIDER_KEYS) {
+      if (typeof saved.imageEnabled[k] === 'boolean') runtimeSettings.imageEnabled[k] = saved.imageEnabled[k];
+    }
+  }
+  if (Number.isFinite(saved.raceStaggerMs)) {
+    runtimeSettings.raceStaggerMs = Math.min(3600000, Math.max(0, Math.round(saved.raceStaggerMs)));
+  }
+} catch (_) { /* 保存済み設定がなければ初期値のまま */ }
+function saveRuntimeSettings() {
+  try {
+    fs.writeFileSync(RUNTIME_SETTINGS_FILE, JSON.stringify(runtimeSettings));
+  } catch (err) {
+    console.error('runtime settings save failed:', err.message);
+  }
+}
+
 // Filebase (S3互換ストレージ)。学校利用向け: スマホ撮影・ダウンロードの代わりに
 // 完成カードをバケットへ自動保存する。キーはRenderの環境変数でのみ設定する。
 const FB_ACCESS_KEY = process.env.FILEBASE_ACCESS_KEY || '';
@@ -501,8 +537,9 @@ async function generateImageWithFallbacks(imagePrompt) {
     gemini: 'Geminiが画像を返しませんでした'
   };
   const runnable = [];
-  for (const provider of IMAGE_PROVIDER_ORDER) {
+  for (const provider of runtimeSettings.imageOrder) {
     if (!providerFns[provider]) continue;
+    if (runtimeSettings.imageEnabled[provider] === false) { errors[provider] = '設定でオフになっています'; continue; }
     if (provider === 'cloudflare' && (!CF_ACCOUNT_ID || !CF_API_TOKEN)) { errors.cloudflare = 'Cloudflare未設定'; continue; }
     if (provider === 'gemini' && !GEMINI_API_KEY) { errors.gemini = 'Gemini未設定'; continue; }
     runnable.push(provider);
@@ -528,12 +565,12 @@ async function generateImageWithFallbacks(imagePrompt) {
       const controller = new AbortController();
       controllers.set(provider, controller);
       // この候補が制限時間内に終わらなければ、次の候補を並列で開始する
-      if (started < runnable.length && IMAGE_RACE_STAGGER_MS > 0) {
+      if (started < runnable.length && runtimeSettings.raceStaggerMs > 0) {
         staggerTimers.set(provider, setTimeout(() => {
           staggerTimers.delete(provider);
-          console.log(`[image-race] ${provider} が ${Math.round(IMAGE_RACE_STAGGER_MS / 1000)}秒を超えたため予備候補を並列開始`);
+          console.log(`[image-race] ${provider} が ${Math.round(runtimeSettings.raceStaggerMs / 1000)}秒を超えたため予備候補を並列開始`);
           startNext();
-        }, IMAGE_RACE_STAGGER_MS));
+        }, runtimeSettings.raceStaggerMs));
       }
       (async () => {
         try {
@@ -1218,11 +1255,46 @@ app.get('/api/admin/status', (req, res) => {
     storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
     imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : 'pollinations',
     imageProviders: IMAGE_PROVIDER_ORDER,
+    imageOrder: runtimeSettings.imageOrder,
+    imageEnabled: runtimeSettings.imageEnabled,
+    raceStaggerMs: runtimeSettings.raceStaggerMs,
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
     cardCount: cards.length,
     cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl).length,
     log: adminLog,
   });
+});
+
+app.post('/api/admin/settings', (req, res) => {
+  const body = req.body || {};
+  // まず候補を作って検証し、問題なければまとめて反映する (検証NG時に状態を壊さない)
+  const next = {
+    imageOrder: runtimeSettings.imageOrder,
+    imageEnabled: { ...runtimeSettings.imageEnabled },
+    raceStaggerMs: runtimeSettings.raceStaggerMs,
+  };
+  if (Array.isArray(body.imageOrder)) {
+    const order = [...new Set(body.imageOrder.map((p) => String(p).toLowerCase()).filter((p) => IMAGE_PROVIDER_KEYS.includes(p)))];
+    for (const k of IMAGE_PROVIDER_KEYS) if (!order.includes(k)) order.push(k);
+    next.imageOrder = order;
+  }
+  if (body.imageEnabled && typeof body.imageEnabled === 'object') {
+    for (const k of IMAGE_PROVIDER_KEYS) {
+      if (typeof body.imageEnabled[k] === 'boolean') next.imageEnabled[k] = body.imageEnabled[k];
+    }
+  }
+  if (!IMAGE_PROVIDER_KEYS.some((k) => next.imageEnabled[k])) {
+    return res.status(400).json({ ok: false, error: '使えるAPIが1つもありません。全てオフにはできません' });
+  }
+  if (Number.isFinite(body.raceStaggerMs)) {
+    next.raceStaggerMs = Math.min(3600000, Math.max(0, Math.round(body.raceStaggerMs)));
+  }
+  runtimeSettings.imageOrder = next.imageOrder;
+  runtimeSettings.imageEnabled = next.imageEnabled;
+  runtimeSettings.raceStaggerMs = next.raceStaggerMs;
+  saveRuntimeSettings();
+  logAdmin('admin-settings', JSON.stringify(runtimeSettings).slice(0, 200));
+  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs });
 });
 
 app.post('/api/admin/test', async (req, res) => {

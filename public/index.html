@@ -638,9 +638,9 @@
   <!-- 2.5 設定モーダル (スタッフ用) -->
   <!-- 設定用パスワード (スタッフのみが開けるようにする簡易ロック) -->
   <div id="password-modal" class="hidden fixed inset-0 z-[65] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="password-panel w-full max-w-xs rounded-3xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+    <div class="password-panel bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-md w-full shadow-2xl">
       <h3 class="font-display text-base font-black text-white mb-1">🔒 スタッフ<ruby>専用<rt>せんよう</rt></ruby></h3>
-      <p class="text-[11px] text-slate-400 mb-4"><ruby>設定<rt>せってい</rt></ruby>を<ruby>開<rt>ひら</rt></ruby>くには パスワードを<ruby>入力<rt>にゅうりょく</rt></ruby>してください</p>
+      <p class="text-[11px] text-slate-400 mb-4"><ruby>設定<rt>せってい</rt></ruby>を<ruby>開<rt>ひら</rt></ruby>くには パスワードを<ruby>入力<rt>にゅうりょく</rt></ruby>してください<br>「6<ruby>年<rt>ねん</rt></ruby>4<ruby>組<rt>くみ</rt></ruby>」は半角・ローマ字・ひらがなでもOK</p>
       <input id="password-input" type="text" autocomplete="off" class="w-full rounded-xl border border-slate-600 bg-slate-950 px-3 py-2.5 text-white text-base font-bold outline-none focus:border-cyan-400" placeholder="パスワード">
       <p id="password-error" class="hidden text-xs font-bold text-red-400 mt-2">パスワードが ちがいます</p>
       <div class="flex gap-2 mt-4">
@@ -651,7 +651,7 @@
   </div>
 
   <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-md w-full shadow-2xl">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-md w-full shadow-2xl max-h-[92vh] overflow-y-auto">
       <div class="flex items-center justify-between mb-3">
         <h2 class="font-display font-black text-base text-white tracking-wider">⚙️ <ruby>設定<rt>せってい</rt></ruby>（スタッフ用）</h2>
         <button id="btn-settings-close" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-600 transition">✕ <ruby>閉<rt>と</rt></ruby>じる</button>
@@ -669,6 +669,17 @@
       <p id="settings-notify-state" class="text-[11px] text-slate-400 mb-2">現在：未設定</p>
       <button id="btn-notify-permission" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95 disabled:opacity-40"><ruby>通知<rt>つうち</rt></ruby>の<ruby>許可<rt>きょか</rt></ruby>を求める</button>
       <p class="text-[10px] text-slate-500 mt-1.5">許可すると、カードができたときに画像付きの通知がパソコンの画面にも出ます。</p>
+      <div class="border-t border-slate-700 my-4"></div>
+      <p class="text-xs font-bold text-fuchsia-300 mb-1.5">API<ruby>設定<rt>せってい</rt></ruby></p>
+      <p class="text-[11px] text-slate-400 mb-2"><ruby>画像<rt>がぞう</rt></ruby><ruby>生成<rt>せいせい</rt></ruby>APIの<ruby>優先順位<rt>ゆうせんじゅんい</rt></ruby>（▲▼で<ruby>並<rt>なら</rt></ruby>び<ruby>替<rt>か</rt></ruby>え）と、使うAPIのオン/オフ、<ruby>予備<rt>よび</rt></ruby>を<ruby>始<rt>はじ</rt></ruby>めるまでの<ruby>秒数<rt>びょうすう</rt></ruby>を<ruby>変更<rt>へんこう</rt></ruby>できます。</p>
+      <div id="api-order-list" class="space-y-2 mb-3"></div>
+      <label class="flex items-center justify-between gap-3 mb-1.5">
+        <span class="text-[11px] text-slate-300"><ruby>予備<rt>よび</rt></ruby>のAPIを<ruby>並列<rt>へいれつ</rt></ruby>で<ruby>始<rt>はじ</rt></ruby>めるまでの<ruby>秒数<rt>びょうすう</rt></ruby></span>
+        <input id="api-stagger-sec" type="number" min="0" max="600" step="5" value="120" class="w-20 rounded-lg border border-slate-600 bg-slate-950 px-2 py-1.5 text-white text-sm font-bold">
+      </label>
+      <p class="text-[10px] text-slate-500 mb-3">0にすると<ruby>予備<rt>よび</rt></ruby>は<ruby>始<rt>はじ</rt></ruby>めません（<ruby>失敗<rt>しっぱい</rt></ruby>したときだけ<ruby>切<rt>き</rt></ruby>り<ruby>替<rt>か</rt></ruby>わります）。</p>
+      <button id="btn-api-settings-save" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95 disabled:opacity-40">API<ruby>設定<rt>せってい</rt></ruby>を<ruby>保存<rt>ほぞん</rt></ruby>する</button>
+      <p class="text-[10px] text-slate-500 mt-1.5">サーバーの<ruby>再起動<rt>さいきどう</rt></ruby>で<ruby>初期値<rt>しょきち</rt></ruby>に<ruby>戻<rt>もど</rt></ruby>ります。</p>
       <div class="border-t border-slate-700 my-4"></div>
       <p class="text-xs font-bold text-cyan-200 mb-1.5"><ruby>接続<rt>せつぞく</rt></ruby>テスト</p>
       <p class="text-[11px] text-slate-400 mb-2">Gemini・Cloudflare（<ruby>画像<rt>がぞう</rt></ruby><ruby>生成<rt>せいせい</rt></ruby>）・Filebaseが<ruby>本当<rt>ほんとう</rt></ruby>に応答するか、その場で実測します。<ruby>生成<rt>せいせい</rt></ruby>がおかしいときはまずここで<ruby>確認<rt>かくにん</rt></ruby>してください。</p>
@@ -2853,14 +2864,30 @@
       (function bindSettings() {
         const openBtn = document.getElementById('btn-open-settings');
         const modal = document.getElementById('settings-modal');
-        // 設定はパスワード (6年4組) を入力したスタッフだけが開ける
+        // 設定はパスワード (6年4組) を入力したスタッフだけが開ける。
+        // 半角/全角・ローマ字・ひらがな・カタカナのゆらぎは正規化して吸収する
         const SETTINGS_PASSWORD = '6年4組';
+        function normalizeSettingsPassword(raw) {
+          let s = String(raw || '').trim();
+          s = s.replace(/[\s　]+/g, '');
+          s = s.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+          s = s.replace(/[Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
+          s = s.toLowerCase();
+          s = s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+          const pairs = [
+            ['rokunen', '6年'], ['yonkumi', '4組'], ['roku', '6'], ['yon', '4'], ['nen', '年'], ['kumi', '組'],
+            ['ろくねん', '6年'], ['よんくみ', '4組'], ['ろく', '6'], ['よん', '4'], ['ねん', '年'], ['くみ', '組']
+          ];
+          for (const [from, to] of pairs) s = s.split(from).join(to);
+          return s;
+        }
         const pwModal = document.getElementById('password-modal');
         const pwInput = document.getElementById('password-input');
         const pwError = document.getElementById('password-error');
         const openSettings = () => {
           if (modal) modal.classList.remove('hidden');
           updateAdminModeUI();
+          loadApiSettings();
         };
         const closePasswordPrompt = () => {
           if (pwModal) pwModal.classList.add('hidden');
@@ -2869,7 +2896,7 @@
         };
         const tryPassword = () => {
           if (!pwInput) { openSettings(); return; }
-          if (pwInput.value.trim() === SETTINGS_PASSWORD) {
+          if (normalizeSettingsPassword(pwInput.value) === SETTINGS_PASSWORD) {
             playSound('success');
             closePasswordPrompt();
             openSettings();
@@ -2999,6 +3026,88 @@
           });
         }
         updateNotifyUI();
+
+        // API設定 (画像生成APIの優先順位・オン/オフ・予備開始までの秒数)
+        const PROVIDER_LABELS = { cloudflare: 'Cloudflare', pollinations: 'Pollinations', horde: 'AI Horde', gemini: 'Gemini画像' };
+        const apiDraft = { order: ['cloudflare', 'pollinations', 'horde', 'gemini'], enabled: { cloudflare: true, pollinations: true, horde: true, gemini: true } };
+        function renderApiOrderList() {
+          const list = document.getElementById('api-order-list');
+          if (!list) return;
+          list.innerHTML = '';
+          apiDraft.order.forEach((key, i) => {
+            const row = document.createElement('div');
+            row.className = 'flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950/60 px-3 py-2';
+            const rank = document.createElement('span');
+            rank.className = 'font-display font-black text-cyan-300 w-5 text-center';
+            rank.textContent = String(i + 1);
+            const name = document.createElement('span');
+            name.className = 'flex-1 text-sm font-bold text-white';
+            name.textContent = PROVIDER_LABELS[key] || key;
+            const label = document.createElement('label');
+            label.className = 'flex items-center gap-1 text-[11px] text-slate-300 cursor-pointer';
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.checked = apiDraft.enabled[key] !== false;
+            cb.className = 'h-4 w-4 accent-cyan-500';
+            cb.addEventListener('change', () => { apiDraft.enabled[key] = cb.checked; });
+            label.append(cb, document.createTextNode('使う'));
+            const mkBtn = (text, disabled, delta) => {
+              const b = document.createElement('button');
+              b.type = 'button';
+              b.textContent = text;
+              b.disabled = disabled;
+              b.className = 'w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white text-xs font-black transition active:scale-95 disabled:opacity-30';
+              b.addEventListener('click', () => {
+                const j = i + delta;
+                if (j < 0 || j >= apiDraft.order.length) return;
+                [apiDraft.order[i], apiDraft.order[j]] = [apiDraft.order[j], apiDraft.order[i]];
+                playSound('pop');
+                renderApiOrderList();
+              });
+              return b;
+            };
+            row.append(rank, name, label, mkBtn('▲', i === 0, -1), mkBtn('▼', i === apiDraft.order.length - 1, 1));
+            list.append(row);
+          });
+        }
+        async function loadApiSettings() {
+          try {
+            const res = await fetch('/api/admin/status');
+            const data = await res.json();
+            if (data && Array.isArray(data.imageOrder) && data.imageOrder.length) {
+              apiDraft.order = data.imageOrder.slice();
+              apiDraft.enabled = { ...apiDraft.enabled, ...(data.imageEnabled || {}) };
+              const sec = document.getElementById('api-stagger-sec');
+              if (sec) sec.value = String(Math.round((Number(data.raceStaggerMs) || 120000) / 1000));
+            }
+          } catch (_) { /* 読めない場合は既定のまま表示 */ }
+          renderApiOrderList();
+        }
+        const apiSaveBtn = document.getElementById('btn-api-settings-save');
+        if (apiSaveBtn) {
+          apiSaveBtn.addEventListener('click', async () => {
+            const secInput = document.getElementById('api-stagger-sec');
+            const sec = Math.min(600, Math.max(0, Number(secInput && secInput.value) || 0));
+            apiSaveBtn.disabled = true;
+            try {
+              const res = await fetch('/api/admin/settings', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ imageOrder: apiDraft.order, imageEnabled: apiDraft.enabled, raceStaggerMs: sec * 1000 })
+              });
+              const data = await res.json().catch(() => null);
+              if (!res.ok || !data || !data.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
+              playSound('success');
+              showToast('API設定を保存しました', 'success');
+            } catch (err) {
+              playSound('error');
+              showToast(`API設定の保存に失敗しました: ${err.message}`, 'error');
+            } finally {
+              apiSaveBtn.disabled = false;
+            }
+          });
+        }
+        renderApiOrderList();
         const purge = document.getElementById('btn-purge-filebase');
         const purgeConfirm = document.getElementById('btn-purge-filebase-confirm');
         if (purge && purgeConfirm) {
