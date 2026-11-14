@@ -1008,6 +1008,96 @@ app.post('/api/regenerate-image', async (req, res) => {
   res.json({ ok: true, imageDataUrl: image, imageProvider });
 });
 
+/* ------------------- 図鑑: みんなが作った全カードの記録 -------------------
+ * 完成カードPNGの保存先 (Filebase) に zukan/index.json として索引を置く。
+ * サーバー再起動で /tmp のカード一覧が消えても、図鑑と通算枚数は残る。
+ * Filebase未設定の環境では、現在のカード一覧からその場で図鑑を組み立てる。 */
+const ZUKAN_KEY = 'zukan/index.json';
+let zukanEntries = [];
+let zukanLoaded = false;
+let zukanSaveQueue = Promise.resolve();
+
+async function loadZukan() {
+  if (zukanLoaded) return;
+  zukanLoaded = true;
+  if (!HAS_FILEBASE) return;
+  try {
+    const url = filebasePresignedGetUrl(ZUKAN_KEY, 300);
+    if (!url) return;
+    const res = await fetch(url);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && Array.isArray(data.entries)) {
+        zukanEntries = data.entries.filter((e) => e && e.id && e.key);
+        console.log(`[zukan] loaded ${zukanEntries.length} entries`);
+      }
+    }
+  } catch (err) {
+    console.error('zukan load error:', err.message);
+  }
+}
+
+function persistZukan() {
+  if (!HAS_FILEBASE) return;
+  const snapshot = JSON.stringify({ entries: zukanEntries, updatedAt: Date.now() });
+  zukanSaveQueue = zukanSaveQueue.then(() =>
+    filebasePutWithRetry(ZUKAN_KEY, Buffer.from(snapshot, 'utf8'), 'application/json')
+      .catch((err) => console.error('zukan save error:', err.message))
+  );
+}
+
+async function addToZukan(card, key) {
+  await loadZukan();
+  const entry = {
+    id: card.id,
+    name: card.name,
+    rarity: card.rarity,
+    sample: Boolean(card.sample),
+    key,
+    at: card.createdAt || Date.now(),
+  };
+  const idx = zukanEntries.findIndex((e) => e.id === card.id);
+  if (idx >= 0) zukanEntries[idx] = entry;
+  else zukanEntries.push(entry);
+  persistZukan();
+}
+
+async function removeFromZukanIds(ids) {
+  if (!ids || ids.length === 0) return;
+  await loadZukan();
+  const idSet = new Set(ids);
+  const before = zukanEntries.length;
+  zukanEntries = zukanEntries.filter((e) => !idSet.has(e.id));
+  if (zukanEntries.length !== before) persistZukan();
+}
+
+function zukanCustomerTotal() {
+  if (HAS_FILEBASE) return zukanEntries.filter((e) => !e.sample).length;
+  return cards.filter((c) => !c.sample).length;
+}
+
+app.get('/api/zukan', async (req, res) => {
+  await loadZukan();
+  const customerTotal = zukanCustomerTotal();
+  const milestone = customerTotal > 0 && customerTotal % 10 === 0 ? customerTotal : 0;
+  if (req.query.light === '1') {
+    return res.json({ ok: true, total: HAS_FILEBASE ? zukanEntries.length : cards.length, customerTotal, milestone });
+  }
+  let items;
+  if (HAS_FILEBASE) {
+    items = zukanEntries.map((e) => ({
+      id: e.id, name: e.name, rarity: e.rarity, sample: e.sample, at: e.at,
+      url: filebasePresignedGetUrl(e.key),
+    }));
+  } else {
+    items = cards.map((c) => ({
+      id: c.id, name: c.name, rarity: c.rarity, sample: Boolean(c.sample), at: c.createdAt,
+      url: c.filebaseCardUrl || null, imageDataUrl: c.imageDataUrl || null,
+    }));
+  }
+  res.json({ ok: true, total: items.length, customerTotal, milestone, items });
+});
+
 app.get('/api/cards', (req, res) => {
   res.json({ cards });
 });
@@ -1064,6 +1154,7 @@ app.post('/api/cards', async (req, res) => {
       if (HAS_FILEBASE) {
         deleteFilebaseObjectsForCards([removed]).catch((err) => console.error('sample filebase delete error:', err.message));
       }
+      removeFromZukanIds([removed.id]).catch(() => {});
     }
   }
   saveCards(cards);
@@ -1080,6 +1171,7 @@ app.post('/api/cards/remove', async (req, res) => {
   if (idx < 0) return res.status(404).json({ ok: false, error: 'card not found' });
   const [removed] = cards.splice(idx, 1);
   saveCards(cards);
+  removeFromZukanIds([removed.id]).catch(() => {});
   const fb = HAS_FILEBASE ? await deleteFilebaseObjectsForCards([removed]) : { deleted: 0, attempted: 0 };
   if (removed.imageFile) {
     try { fs.unlinkSync(removed.imageFile); } catch (e) { /* 既に無ければ無視 */ }
@@ -1149,6 +1241,7 @@ app.post('/api/cards/image', async (req, res) => {
     card.filebaseCardUrl = filebasePresignedGetUrl(key);
     saveCards(cards);
     logAdmin('filebase-card-ok', key);
+    addToZukan(card, key).catch((err) => console.error('zukan add error:', err.message));
     res.json({ ok: true, storage: 'filebase', key, url: card.filebaseCardUrl });
   } catch (err) {
     console.error('filebase card upload error:', err.message);
@@ -1352,6 +1445,7 @@ app.post('/api/admin/test', async (req, res) => {
 
 app.post('/api/cards/reset', async (req, res) => {
   const withSamples = Boolean(req.body && req.body.withSamples);
+  removeFromZukanIds(cards.map((c) => c.id)).catch(() => {});
   // リセット時はFilebase上のカード画像も一緒に消す (ウェブサイトから消せるように)
   const fbResult = HAS_FILEBASE ? await deleteFilebaseObjectsForCards(cards) : { deleted: 0, attempted: 0 };
   cards = withSamples ? sampleCards() : [];
@@ -1362,6 +1456,7 @@ app.post('/api/cards/reset', async (req, res) => {
 /** Filebaseの保存データだけを全削除する (展示カード自体は残し、保存URLを外す) */
 app.post('/api/cards/purge-filebase', async (req, res) => {
   if (!HAS_FILEBASE) return res.json({ ok: true, deleted: 0, attempted: 0, note: 'filebase not configured' });
+  removeFromZukanIds(cards.map((c) => c.id)).catch(() => {});
   const result = await deleteFilebaseObjectsForCards(cards);
   for (const card of cards) {
     delete card.filebaseCardKey;
@@ -1379,6 +1474,7 @@ app.get('*', (req, res) => {
 });
 
 app.listen(PORT, () => {
+  loadZukan().catch(() => {});
   console.log(`AI Trading Card Booth listening on port ${PORT}`);
   console.log(`Gemini API key: ${GEMINI_API_KEY ? 'configured' : 'not set (fallback mode)'}`);
   console.log(`Cloudflare Workers AI: ${CF_ACCOUNT_ID && CF_API_TOKEN ? 'configured' : 'not set'}`);
