@@ -2521,12 +2521,12 @@
           track.style.width = '';
           track.style.justifyContent = '';
           track.style.paddingLeft = '';
+          track.style.marginLeft = '';
           if (laneCards.length === 0) { track.style.visibility = ''; return 0; }
 
           // 上下の列を「まったく同じ」にするため、1周分の枚数を目標枚数にそろえる
           // (枚数が少ない列は先頭から循環して埋める)
-          const repeatCount = targetCount <= 2 ? 4 : 2;
-          for (let r = 0; r < repeatCount; r++) {
+          async function appendSequence() {
             for (let i = 0; i < targetCount; i++) {
               const card = laneCards[i % laneCards.length];
               const rarity = Math.min(5, Math.max(1, Number(card.rarity) || 3));
@@ -2581,6 +2581,28 @@
             }
           }
 
+          // まず1周分を作り、1周の幅と1枚分のピッチを実測する
+          await appendSequence();
+          let stepPx = 0;
+          if (targetCount >= 2 && track.children.length >= 2) {
+            stepPx = track.children[1].offsetLeft - track.children[0].offsetLeft;
+          } else if (track.children.length >= 1) {
+            const gapPx0 = parseFloat(getComputedStyle(track).columnGap) || 48;
+            stepPx = track.children[0].offsetWidth + gapPx0;
+          }
+          const seqW = stepPx * targetCount;
+
+          // ループのどの瞬間でも画面の左右が欠けないよう、必要な周数だけ繰り返す
+          // (残りの幅 (周数-1)×1周幅 が画面幅以上あれば、折り返しでも空白が出ない)
+          const viewW = (viewportEl && viewportEl.clientWidth) || window.innerWidth;
+          let repeatCount = 2;
+          if (seqW > 0) {
+            repeatCount = Math.min(10, Math.max(2, Math.ceil((viewW + stepPx) / seqW) + 1));
+          }
+          for (let r = 1; r < repeatCount; r++) {
+            await appendSequence();
+          }
+
           // ループの移動量 (1周分の実測幅) を測って返す。適用は上下まとめて行う
           let shift = 0;
           if (track.children.length > targetCount) {
@@ -2607,12 +2629,13 @@
           }
         }
 
-        // 下の列を半ピッチずらす: 上の列の「カード+間隔」の半分だけ左余白を足す
+        // 下の列を半ピッチずらす: トラック自体を半ピッチ左へ寄せる
+        // (余白で押し出す方式だと、ループの始めに左端へ空白が出て下の列が
+        //  消えたように見えるため、負マージンで「常にカードが流れ込む」形にする)
         if (topCards.length > 0 && bottomCards.length > 0 && trackTop.children.length > 0) {
           const itemW = trackTop.children[0].offsetWidth;
           const gapPx = parseFloat(getComputedStyle(trackTop).columnGap) || 48;
-          const basePad = parseFloat(getComputedStyle(trackBottom).paddingLeft) || 32;
-          trackBottom.style.paddingLeft = `${basePad + (itemW + gapPx) / 2}px`;
+          trackBottom.style.marginLeft = `${-((itemW + gapPx) / 2)}px`;
         }
 
         // 2列のアニメーションを同じ瞬間に再起動して位相をそろえる
