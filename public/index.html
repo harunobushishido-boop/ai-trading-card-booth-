@@ -2514,7 +2514,7 @@
         const bottomCards = cards.filter((_, i) => i % 2 === 1);
         const SPEED_PX_PER_SEC = 33.5; // 1列時代と同じ流速にそろえる
 
-        async function buildLane(track, laneCards) {
+        async function buildLane(track, laneCards, targetCount) {
           track.style.visibility = 'hidden';
           track.innerHTML = '';
           track.style.animation = '';
@@ -2522,9 +2522,12 @@
           track.style.justifyContent = '';
           if (laneCards.length === 0) { track.style.visibility = ''; return 0; }
 
-          const repeatCount = laneCards.length <= 2 ? 4 : 2;
+          // 上下の列を「まったく同じ」にするため、1周分の枚数を目標枚数にそろえる
+          // (枚数が少ない列は先頭から循環して埋める)
+          const repeatCount = targetCount <= 2 ? 4 : 2;
           for (let r = 0; r < repeatCount; r++) {
-            for (const card of laneCards) {
+            for (let i = 0; i < targetCount; i++) {
+              const card = laneCards[i % laneCards.length];
               const rarity = Math.min(5, Math.max(1, Number(card.rarity) || 3));
               const rTheme = RARITY_CONFIG[rarity] || RARITY_CONFIG[3];
 
@@ -2577,23 +2580,31 @@
             }
           }
 
-          // ループの移動量を「1周分の実測幅」にぴったり合わせる
+          // ループの移動量 (1周分の実測幅) を測って返す。適用は上下まとめて行う
           let shift = 0;
-          if (track.children.length > laneCards.length) {
+          if (track.children.length > targetCount) {
             const first = track.children[0];
-            const nextSetFirst = track.children[laneCards.length];
+            const nextSetFirst = track.children[targetCount];
             shift = nextSetFirst.offsetLeft - first.offsetLeft;
-            if (shift > 0) {
-              track.style.setProperty('--loop-shift', `-${shift}px`);
-              // 流速を2列でそろえる (ずらしが崩れないように)
-              track.style.setProperty('--marquee-duration', `${Math.max(10, shift / SPEED_PX_PER_SEC)}s`);
-            }
           }
           return shift;
         }
 
-        await buildLane(trackTop, topCards);
-        await buildLane(trackBottom, bottomCards);
+        const targetCount = Math.max(topCards.length, bottomCards.length);
+        const shiftTop = await buildLane(trackTop, topCards, targetCount);
+        const shiftBottom = await buildLane(trackBottom, bottomCards, targetCount);
+
+        // 上下まったく同じ速さ・同じ移動量で流す (つなぎ目も上下とも同じ条件で消える)
+        const sharedShift = shiftTop || shiftBottom;
+        if (sharedShift > 0) {
+          const sharedDuration = `${Math.max(8, sharedShift / SPEED_PX_PER_SEC)}s`;
+          for (const track of [trackTop, trackBottom]) {
+            if (track.children.length > 0) {
+              track.style.setProperty('--loop-shift', `-${sharedShift}px`);
+              track.style.setProperty('--marquee-duration', sharedDuration);
+            }
+          }
+        }
 
         // 2列のアニメーションを同じ瞬間に再起動して位相をそろえる
         // (ずらした配置が時間が経っても崩れないようにするため)
