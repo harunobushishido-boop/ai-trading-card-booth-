@@ -64,6 +64,23 @@ let fbActiveEndpoint = FB_ENDPOINTS[0];
 const FB_REGION = process.env.FILEBASE_REGION || 'us-east-1';
 const HAS_FILEBASE = Boolean(FB_ACCESS_KEY && FB_SECRET_KEY && FB_BUCKET);
 
+// ふりがなエンジン: kuroshiro + kuromoji をサーバー内蔵で実行する。
+// 外部API・キー登録は一切不要。
+const KuroshiroModule = require('kuroshiro');
+const Kuroshiro = KuroshiroModule.default || KuroshiroModule;
+const KuromojiAnalyzer = require('kuroshiro-analyzer-kuromoji');
+const kuroshiro = new Kuroshiro();
+let furiganaReady = false;
+const furiganaInitPromise = kuroshiro
+  .init(new KuromojiAnalyzer())
+  .then(() => {
+    furiganaReady = true;
+    console.log('furigana analyzer ready');
+  })
+  .catch((err) => {
+    console.error('furigana analyzer init failed:', err.message);
+  });
+
 const DATA_FILE = '/tmp/cards.json';
 const IMAGE_DIR = '/tmp/card-images';
 const MAX_CARDS = 50;
@@ -751,6 +768,7 @@ app.get('/api/status', (req, res) => {
     hasCloudflare: Boolean(CF_ACCOUNT_ID && CF_API_TOKEN),
     imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : 'pollinations',
     imageProviders: IMAGE_PROVIDER_ORDER,
+    furiganaApi: furiganaReady,
     hasFilebase: HAS_FILEBASE,
     storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
     cardCount: cards.length,
@@ -949,6 +967,49 @@ app.post('/api/cards/remove', async (req, res) => {
 });
 
 /** 完成カード全体のPNG(750x1050)を受け取りFilebaseへ保存する。ダウンロードの代替 */
+// ふりがな付与: 内蔵の形態素解析 (kuroshiro + kuromoji) で任意テキストにルビHTMLを付けて返す。
+// クライアント側の辞書でカバーできない生成カード名などに使う。結果はメモリキャッシュ。
+const furiganaCache = new Map();
+function escapeHtmlServer(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+async function convertToFuriganaHtml(text) {
+  await furiganaInitPromise;
+  if (!furiganaReady) throw new Error('furigana analyzer not ready');
+  // kuroshiro は HTML をそのまま通すので、先にエスケープしてから変換する
+  const escaped = escapeHtmlServer(text);
+  return kuroshiro.convert(escaped, { to: 'hiragana', mode: 'furigana' });
+}
+app.post('/api/furigana', async (req, res) => {
+  await furiganaInitPromise;
+  if (!furiganaReady) {
+    return res.status(503).json({ error: 'furigana analyzer not ready' });
+  }
+  const body = req.body || {};
+  const texts = (Array.isArray(body.texts) ? body.texts : [body.text])
+    .map((t) => String(t || '').slice(0, 200))
+    .filter((t) => t.length > 0)
+    .slice(0, 30);
+  if (texts.length === 0) return res.status(400).json({ error: 'texts required' });
+  try {
+    const results = [];
+    for (const text of texts) {
+      if (furiganaCache.has(text)) {
+        results.push(furiganaCache.get(text));
+        continue;
+      }
+      const html = await convertToFuriganaHtml(text);
+      if (furiganaCache.size > 500) furiganaCache.clear();
+      furiganaCache.set(text, html);
+      results.push(html);
+    }
+    res.json({ ok: true, results });
+  } catch (err) {
+    console.error('furigana api error:', err.message);
+    res.status(502).json({ error: 'furigana api failed', detail: err.message.slice(0, 160) });
+  }
+});
+
 app.post('/api/cards/image', async (req, res) => {
   const id = String((req.body && req.body.id) || '');
   const card = cards.find((c) => c.id === id);

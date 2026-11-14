@@ -873,6 +873,78 @@
       // ===================================================================
       // 3. トースト通知ユーティリティ
       // ===================================================================
+      // サーバー内蔵のふりがなエンジン (形態素解析) が使える場合、
+      // 辞書でカバーできないテキスト (生成されたカード名など) にもAPIのルビを付ける。
+      let furiganaApiReady = false;
+      const furiganaApiCache = new Map();
+      async function probeFuriganaApi() {
+        // サーバー側の解析エンジンは起動直後に準備中 (数秒) のことがあるため、数回リトライする
+        for (let attempt = 0; attempt < 4 && !furiganaApiReady; attempt++) {
+          try {
+            const resp = await fetch('/api/status');
+            const data = await resp.json();
+            furiganaApiReady = Boolean(data && data.furiganaApi);
+          } catch (_) {
+            furiganaApiReady = false;
+          }
+          if (!furiganaApiReady && attempt < 3) {
+            await new Promise((resolve) => setTimeout(resolve, 4000));
+          }
+        }
+      }
+      async function enhanceFuriganaIn(rootEl) {
+        if (!furiganaApiReady || !rootEl) return;
+        const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
+          acceptNode(node) {
+            if (!node.nodeValue || !/[\u4e00-\u9fff]/.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;
+            let p = node.parentElement;
+            while (p && p !== rootEl) {
+              if (p.tagName === 'RUBY' || p.tagName === 'RT') return NodeFilter.FILTER_REJECT;
+              p = p.parentElement;
+            }
+            return NodeFilter.FILTER_ACCEPT;
+          }
+        });
+        const nodes = [];
+        const texts = [];
+        const seen = new Set();
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          nodes.push(node);
+          const text = node.nodeValue;
+          if (!furiganaApiCache.has(text) && !seen.has(text)) {
+            seen.add(text);
+            texts.push(text);
+          }
+        }
+        if (nodes.length === 0) return;
+        if (texts.length > 0) {
+          try {
+            const resp = await fetch('/api/furigana', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ texts: texts.slice(0, 30) })
+            });
+            if (!resp.ok) {
+              furiganaApiReady = false;
+              return;
+            }
+            const data = await resp.json();
+            (data.results || []).forEach((html, i) => furiganaApiCache.set(texts[i], html));
+          } catch (_) {
+            return;
+          }
+        }
+        for (const node of nodes) {
+          const html = furiganaApiCache.get(node.nodeValue);
+          if (html && node.isConnected && node.parentNode) {
+            const span = document.createElement('span');
+            span.innerHTML = html;
+            node.replaceWith(...Array.from(span.childNodes));
+          }
+        }
+      }
+
       function showToast(message, variant = 'info') {
         const container = document.getElementById('toast-container');
         if (!container) return;
@@ -1702,6 +1774,7 @@
 
         container.appendChild(wrapper);
         container.scrollTop = container.scrollHeight;
+        enhanceFuriganaIn(wrapper);
       }
 
       function renderStepChips(step) {
@@ -1746,6 +1819,7 @@
             handleUserAnswer(chipText);
           });
           chipsContainer.appendChild(btn);
+          enhanceFuriganaIn(btn);
         });
       }
 
@@ -1819,6 +1893,7 @@
             handleUserAnswer(text);
           });
           chipsContainer.appendChild(btn);
+          enhanceFuriganaIn(btn);
         });
         const reroll = document.createElement('button');
         reroll.type = 'button';
@@ -2263,6 +2338,7 @@
 
         const rTheme = RARITY_CONFIG[card.rarity] || RARITY_CONFIG[3];
         caption.innerHTML = annotateFurigana(`<span style="color:${rTheme.primary}">[${rTheme.code}]</span> ${escapeHtml(card.name)} — 必殺技: ${escapeHtml(card.specialMove)}`);
+        enhanceFuriganaIn(caption);
 
         await renderCardToCanvas(canvas, card);
         overlay.classList.remove('hidden');
@@ -2385,6 +2461,7 @@
 
             itemEl.appendChild(cardFrame);
             itemEl.appendChild(pedestal);
+            enhanceFuriganaIn(pedestal);
 
             itemEl.addEventListener('click', () => {
               playSound('pop');
@@ -2455,6 +2532,8 @@
           document.getElementById('modal-holo-overlay'),
           document.getElementById('modal-holo-prism')
         );
+
+        probeFuriganaApi();
 
         if (isShowcaseMode) {
           await initShowcaseMode();
