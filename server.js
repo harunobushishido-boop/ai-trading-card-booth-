@@ -135,6 +135,43 @@ function saveRuntimeSettings() {
   }
 }
 
+// ============ カード生成数の統計 (/tmp 保存。再起動でリセット) ============
+const STATS_FILE = '/tmp/booth-stats.json';
+const RARITY_KEYS = ['N', 'R', 'SR', 'UR', 'LR'];
+const boothStats = { total: 0, customer: 0, samples: 0, today: 0, todayDate: '', regen: 0, byRarity: { N: 0, R: 0, SR: 0, UR: 0, LR: 0 } };
+function jstToday() { return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10); }
+function saveStats() { try { fs.writeFileSync(STATS_FILE, JSON.stringify(boothStats)); } catch (_) { /* 保存できなくても動作は続ける */ } }
+(function loadStats() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(STATS_FILE, 'utf8'));
+    if (saved && typeof saved === 'object') {
+      for (const k of ['total', 'customer', 'samples', 'today', 'regen']) if (Number.isFinite(saved[k])) boothStats[k] = saved[k];
+      if (typeof saved.todayDate === 'string') boothStats.todayDate = saved.todayDate;
+      if (saved.byRarity) for (const k of RARITY_KEYS) if (Number.isFinite(saved.byRarity[k])) boothStats.byRarity[k] = saved.byRarity[k];
+    }
+  } catch (_) { /* ファイルがなければ初期値のまま */ }
+  if (boothStats.todayDate !== jstToday()) { boothStats.today = 0; boothStats.todayDate = jstToday(); }
+})();
+function countNewCard(card) {
+  boothStats.total += 1;
+  if (card.sample) boothStats.samples += 1; else boothStats.customer += 1;
+  if (boothStats.todayDate !== jstToday()) { boothStats.today = 0; boothStats.todayDate = jstToday(); }
+  boothStats.today += 1;
+  const code = RARITY_KEYS.includes(card.rarityCode) ? card.rarityCode : RARITY_KEYS[Math.max(1, Math.min(5, Number(card.rarity) || 1)) - 1];
+  boothStats.byRarity[code] += 1;
+  saveStats();
+}
+
+// ============ 接続中デバイス (各Chromebookが5秒ごとに状態を報告) ============
+const deviceSeen = new Map();
+function listDevices() {
+  const now = Date.now();
+  for (const [id, d] of deviceSeen) if (now - d.lastSeen > 30000) deviceSeen.delete(id);
+  return [...deviceSeen.values()]
+    .sort((a, b) => b.lastSeen - a.lastSeen)
+    .map((d) => ({ ...d, secondsAgo: Math.round((now - d.lastSeen) / 1000) }));
+}
+
 // Filebase (S3互換ストレージ)。学校利用向け: スマホ撮影・ダウンロードの代わりに
 // 完成カードをバケットへ自動保存する。キーはRenderの環境変数でのみ設定する。
 const FB_ACCESS_KEY = process.env.FILEBASE_ACCESS_KEY || '';
@@ -1040,6 +1077,8 @@ app.post('/api/regenerate-image', async (req, res) => {
     return res.status(502).json({ ok: false, errorCode: 'E102', error: '画像生成に失敗しました', detail });
   }
   logAdmin('generate', `regen provider=${imageProvider}`);
+  boothStats.regen += 1;
+  saveStats();
   res.json({ ok: true, imageDataUrl: image, imageProvider });
 });
 
@@ -1084,6 +1123,7 @@ app.post('/api/cards', async (req, res) => {
     cards[existingIdx] = card;
   } else {
     cards.push(card);
+    countNewCard(card);
     if (cards.length > MAX_CARDS) cards = cards.slice(cards.length - MAX_CARDS);
   }
 
@@ -1276,6 +1316,22 @@ async function geminiPing() {
   return { ok: false, reason: lastErr ? lastErr.message : 'unknown' };
 }
 
+app.post('/api/device/ping', (req, res) => {
+  const b = req.body || {};
+  const id = String(b.deviceId || '').slice(0, 40);
+  if (!id) return res.status(400).json({ ok: false, error: 'deviceId required' });
+  deviceSeen.set(id, {
+    deviceId: id,
+    name: String(b.name || '').slice(0, 20),
+    mode: ['booth', 'showcase', 'admin'].includes(b.mode) ? b.mode : 'booth',
+    usedMB: Number.isFinite(b.usedMB) ? Math.round(b.usedMB) : null,
+    limitMB: Number.isFinite(b.limitMB) ? Math.round(b.limitMB) : null,
+    deviceMemoryGB: Number.isFinite(b.deviceMemoryGB) ? b.deviceMemoryGB : null,
+    lastSeen: Date.now(),
+  });
+  res.json({ ok: true });
+});
+
 app.get('/api/admin/status', (req, res) => {
   res.json({
     ok: true,
@@ -1297,6 +1353,12 @@ app.get('/api/admin/status', (req, res) => {
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
     cardCount: cards.length,
     cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl).length,
+    stats: boothStats,
+    devices: listDevices(),
+    serverMemory: {
+      rssMB: Math.round(process.memoryUsage().rss / 1048576),
+      heapMB: Math.round(process.memoryUsage().heapUsed / 1048576),
+    },
     log: adminLog,
   });
 });

@@ -660,6 +660,10 @@
         <pre id="settings-test-result" class="hidden mt-2 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:10rem; overflow-y:auto;"></pre>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">最近の動作ログ</h4>
         <div id="console-log" class="space-y-1 text-[11px] text-slate-400" style="max-height:9rem; overflow-y:auto;"></div>
+        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">📊 カード生成数</h4>
+        <div id="console-stats" class="text-xs text-slate-200">読み込み中…</div>
+        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💻 接続中の端末（メモリ状況）</h4>
+        <div id="console-devices" class="space-y-2 text-xs text-slate-200">読み込み中…</div>
       </section>
 
       <!-- カード管理 -->
@@ -731,6 +735,10 @@
       <!-- この端末の設定 -->
       <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
         <h3 class="font-display font-black text-sm text-slate-200 tracking-wider mb-3">💻 この端末の設定</h3>
+        <p class="text-xs font-bold text-cyan-200 mb-1.5">この端末の名前</p>
+        <p class="text-[11px] text-slate-400 mb-2">「接続中の端末」の一覧で見分けるための名前です（例：ブース1、展示モニター）。</p>
+        <input id="device-name-input" type="text" maxlength="20" placeholder="例: ブース1" class="w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white text-sm font-bold mb-1">
+        <div class="border-t border-slate-700 my-4"></div>
         <p class="text-xs font-bold text-amber-200 mb-1.5">サンプルカードの作成</p>
         <p class="text-[11px] text-slate-400 mb-2">管理者モードで作ったカードは「サンプル」として登録されます。本番前にスタッフがサンプルを作る端末でオンにしてください。</p>
         <button id="btn-admin-mode-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-md transition active:scale-95">管理者モードで続行</button>
@@ -2783,6 +2791,35 @@
         }
       }
 
+      // この端末の状態 (メモリ等) をサーバーへ定期報告する (総管理画面の「接続中の端末」用)
+      const boothDeviceId = (() => {
+        let id = localStorage.getItem('booth-device-id');
+        if (!id) {
+          id = `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+          localStorage.setItem('booth-device-id', id);
+        }
+        return id;
+      })();
+      async function pingDeviceStatus() {
+        try {
+          const mem = (typeof performance !== 'undefined' && performance.memory) ? performance.memory : null;
+          await fetch('/api/device/ping', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              deviceId: boothDeviceId,
+              name: localStorage.getItem('booth-device-name') || '',
+              mode: isAdminMode ? 'admin' : (isShowcaseMode ? 'showcase' : 'booth'),
+              usedMB: mem ? mem.usedJSHeapSize / 1048576 : null,
+              limitMB: mem ? mem.jsHeapSizeLimit / 1048576 : null,
+              deviceMemoryGB: typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null
+            })
+          });
+        } catch (_) { /* 接続できないときは何もしない */ }
+      }
+      pingDeviceStatus();
+      setInterval(pingDeviceStatus, 5000);
+
       async function bootstrap() {
         await checkServerStatus();
 
@@ -3049,9 +3086,12 @@
       (function bindSettings() {
         // ============ 総管理画面 (左上ロゴを3回クリックで開く) ============
         const consoleEl = document.getElementById('admin-console');
+        let consoleStatusTimer = null;
         function openAdminConsole() {
           if (!consoleEl) return;
           consoleEl.classList.remove('hidden');
+          if (consoleStatusTimer) clearInterval(consoleStatusTimer);
+          consoleStatusTimer = setInterval(() => { refreshAdminStatus(); }, 5000);
           playSound('success');
           updateAdminModeUI();
           if (typeof updateNotifyUI === 'function') updateNotifyUI();
@@ -3060,6 +3100,7 @@
           loadConsoleCards();
         }
         function closeAdminConsole() {
+          if (consoleStatusTimer) { clearInterval(consoleStatusTimer); consoleStatusTimer = null; }
           if (isAdminMode) {
             window.close(); // 管理タブのときはタブ自体を閉じる
             setTimeout(() => { if (consoleEl) consoleEl.classList.add('hidden'); }, 300);
@@ -3277,6 +3318,15 @@
         if (scCutinBtn) scCutinBtn.addEventListener('click', () => { showcaseDraft.cutin = !showcaseDraft.cutin; playSound('pop'); renderShowcaseSettings(); pushShowcaseSettings(false); });
         renderShowcaseSettings();
 
+        const deviceNameInput = document.getElementById('device-name-input');
+        if (deviceNameInput) {
+          deviceNameInput.value = localStorage.getItem('booth-device-name') || '';
+          deviceNameInput.addEventListener('change', () => {
+            localStorage.setItem('booth-device-name', deviceNameInput.value.trim().slice(0, 20));
+            pingDeviceStatus();
+            showToast('端末の名前を保存しました', 'success');
+          });
+        }
         const toggle = document.getElementById('btn-admin-mode-toggle');
         if (toggle) toggle.addEventListener('click', () => {
           state.adminMode = !state.adminMode;
@@ -3499,7 +3549,7 @@
         const box = document.getElementById('console-status');
         const logBox = document.getElementById('console-log');
         if (!box) return;
-        if (!state.serverAvailable) {
+        if (location.protocol === 'file:') {
           box.innerHTML = adminRow('サーバー', false, '未接続（ファイル単体で開いているか、サーバーが落ちています）');
           return;
         }
@@ -3517,8 +3567,42 @@
           if (logBox) {
             logBox.innerHTML = (d.log || []).map((e) => `<div><span class="text-slate-500">${escapeHtml(e.at.slice(5, 19).replace('T', ' '))}</span> <span class="text-cyan-300">${escapeHtml(e.kind)}</span> ${escapeHtml(e.detail)}</div>`).join('') || '<div>ログはまだありません</div>';
           }
+          const statsBox = document.getElementById('console-stats');
+          if (statsBox && d.stats) {
+            const st = d.stats;
+            const cell = (label, val) => `<div class="bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 text-center"><div class="text-base font-black text-white">${val}</div><div class="text-[10px] text-slate-400 font-bold">${label}</div></div>`;
+            const rar = st.byRarity || {};
+            statsBox.innerHTML = `
+              <div class="grid grid-cols-5 gap-1.5 mb-1.5" style="grid-template-columns:repeat(5,minmax(0,1fr))">
+                ${cell('総生成数', st.total)}${cell('今日', st.today)}${cell('お客さん', st.customer)}${cell('サンプル', st.samples)}${cell('画像の再生成', st.regen)}
+              </div>
+              <p class="text-[11px] text-slate-400">レアリティ内訳： N ${rar.N || 0} ／ R ${rar.R || 0} ／ SR ${rar.SR || 0} ／ UR ${rar.UR || 0} ／ LR ${rar.LR || 0}（サーバー再起動でリセット）</p>
+              ${d.serverMemory ? `<p class="text-[11px] text-slate-400 mt-1">サーバーのメモリ： RSS ${d.serverMemory.rssMB}MB ／ ヒープ ${d.serverMemory.heapMB}MB</p>` : ''}`;
+          }
+          const devBox = document.getElementById('console-devices');
+          if (devBox) {
+            const modeLabel = { booth: 'ブース', showcase: '展示', admin: '管理' };
+            const list = d.devices || [];
+            devBox.innerHTML = list.length ? list.map((dev) => {
+              const pct = (dev.usedMB != null && dev.limitMB) ? Math.min(100, Math.round(dev.usedMB / dev.limitMB * 100)) : null;
+              const barColor = pct == null ? 'bg-slate-600' : pct >= 85 ? 'bg-rose-600' : pct >= 65 ? 'bg-amber-400' : 'bg-emerald-400';
+              const title = dev.name ? escapeHtml(dev.name) : `${modeLabel[dev.mode] || 'ブース'}（${escapeHtml(dev.deviceId.slice(-4))}）`;
+              return `<div class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-bold text-slate-100">${title} <span class="text-[10px] text-cyan-300 font-bold">${modeLabel[dev.mode] || ''}</span></span>
+                  <span class="text-[10px] text-slate-400">${dev.secondsAgo}秒前に確認</span>
+                </div>
+                ${pct != null ? `<div class="h-2 rounded bg-slate-800 mt-1.5 overflow-hidden"><div class="${barColor} h-full" style="width:${pct}%"></div></div>
+                <p class="text-[10px] text-slate-400 mt-1">メモリ使用量 ${dev.usedMB}MB ／ 上限 ${dev.limitMB}MB（${pct}%）${dev.deviceMemoryGB ? ` ・ 端末メモリ約${dev.deviceMemoryGB}GB` : ''}</p>` : '<p class="text-[10px] text-slate-500 mt-1">メモリ情報なし（この端末のブラウザでは取得できません）</p>'}
+              </div>`;
+            }).join('') : '<p class="text-slate-500">まだ報告している端末がありません（各端末でページを開くと5秒ごとに報告されます）</p>';
+          }
         } catch (err) {
           box.innerHTML = adminRow('サーバー', false, `状態取得に失敗: ${err.message}`);
+          const statsBox2 = document.getElementById('console-stats');
+          if (statsBox2) statsBox2.textContent = 'サーバーに接続できていません';
+          const devBox2 = document.getElementById('console-devices');
+          if (devBox2) devBox2.textContent = 'サーバーに接続できていません';
         }
       }
 
