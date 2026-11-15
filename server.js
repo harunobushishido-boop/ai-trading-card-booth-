@@ -69,20 +69,24 @@ function makeCombinedSignal(externalSignal, timeoutMs) {
 // 設定画面から変更できる実行時設定。初期値は環境変数、変更は /tmp に保存され、
 // サーバーの再起動で環境変数の初期値に戻る。
 const IMAGE_PROVIDER_KEYS = ['cloudflare', 'pollinations', 'horde', 'gemini'];
-const SHOWCASE_SPEEDS = [0.5, 1, 1.5, 2];
+// 展示の速さはスライダー値 1〜100 (20 が従来の1倍)。倍率は (値/20)^2 で、100 = 25倍
 const runtimeSettings = {
   imageOrder: IMAGE_PROVIDER_ORDER.filter((p) => IMAGE_PROVIDER_KEYS.includes(p)),
   imageEnabled: { cloudflare: true, pollinations: true, horde: true, gemini: true },
   raceStaggerMs: IMAGE_RACE_STAGGER_MS,
   // 展示 (回転寿司) の設定。総管理画面から変更し、全端末が /api/status 経由で受け取る
-  showcase: { rows: 2, max: 60, speed: 1, cutin: true },
+  showcase: { rows: 2, max: 60, speed: 20, cutin: true },
 };
 function sanitizeShowcase(input, base) {
   const out = { ...base };
   if (input && typeof input === 'object') {
     if (input.rows === 1 || input.rows === 2) out.rows = input.rows;
     if (Number.isFinite(input.max)) out.max = Math.min(60, Math.max(6, Math.round(input.max)));
-    if (SHOWCASE_SPEEDS.includes(Number(input.speed))) out.speed = Number(input.speed);
+    if (Number.isFinite(Number(input.speed)) && input.speed !== null && input.speed !== '') {
+      let v = Number(input.speed);
+      if (v <= 2.5) v = Math.round(20 * Math.sqrt(Math.max(0.05, v))); // 旧・倍率形式 (0.5〜2) からの移行
+      out.speed = Math.min(100, Math.max(1, Math.round(v)));
+    }
     if (typeof input.cutin === 'boolean') out.cutin = input.cutin;
   }
   return out;

@@ -706,14 +706,17 @@
             <span class="text-xs font-bold text-slate-200">表示する枚数（新しい順）</span>
             <input id="sc-max" type="number" min="6" max="60" step="1" value="60" class="w-20 rounded-lg border border-slate-600 bg-slate-950 px-2 py-1.5 text-white text-sm font-bold">
           </div>
-          <div class="flex items-center justify-between gap-3">
-            <span class="text-xs font-bold text-slate-200">流れる速さ</span>
-            <div class="flex gap-2">
-              <button type="button" data-sc-speed="0.5" class="sc-speed px-3 py-2 rounded-lg text-xs font-bold border transition active:scale-95">ゆっくり</button>
-              <button type="button" data-sc-speed="1" class="sc-speed px-3 py-2 rounded-lg text-xs font-bold border transition active:scale-95">ふつう</button>
-              <button type="button" data-sc-speed="1.5" class="sc-speed px-3 py-2 rounded-lg text-xs font-bold border transition active:scale-95">はやい</button>
-              <button type="button" data-sc-speed="2" class="sc-speed px-3 py-2 rounded-lg text-xs font-bold border transition active:scale-95">最速</button>
+          <div>
+            <div class="flex items-center justify-between gap-3 mb-1">
+              <span class="text-xs font-bold text-slate-200">流れる速さ</span>
+              <span id="sc-speed-label" class="text-xs font-bold text-cyan-200">20（ふつう ×1）</span>
             </div>
+            <div class="flex items-center gap-2">
+              <span class="text-[10px] font-bold text-slate-500">1</span>
+              <input id="sc-speed-range" type="range" min="1" max="100" step="1" value="20" class="flex-1" style="accent-color:#22d3ee">
+              <span class="text-[10px] font-bold text-slate-500">100</span>
+            </div>
+            <p class="text-[10px] text-slate-500 mt-1">100にすると超光速（×25）で流れます</p>
           </div>
           <div class="flex items-center justify-between gap-3">
             <span class="text-xs font-bold text-slate-200">新着カードの「NEW LEGEND ARRIVED!」演出</span>
@@ -722,8 +725,8 @@
         </div>
       </section>
 
-      <button id="btn-api-settings-save" type="button" class="w-full py-3 rounded-xl font-bold text-sm bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white shadow-md transition active:scale-95 disabled:opacity-40">サーバー設定を保存する（API＋展示）</button>
-      <p class="text-[10px] text-slate-500 mt-1.5 mb-4">画像生成APIと展示の設定をまとめて保存します。</p>
+      <button id="btn-api-settings-save" type="button" class="w-full py-3 rounded-xl font-bold text-sm bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white shadow-md transition active:scale-95 disabled:opacity-40">API設定を保存する</button>
+      <p class="text-[10px] text-slate-500 mt-1.5 mb-4">画像生成APIの設定だけ、このボタンで保存します。展示の設定は変えた瞬間に自動で全端末へ反映されます。</p>
 
       <!-- この端末の設定 -->
       <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
@@ -787,6 +790,7 @@
       // ===================================================================
       const urlParams = new URLSearchParams(window.location.search);
       const isShowcaseMode = urlParams.get('mode') === 'kaiten';
+      const isAdminMode = urlParams.get('mode') === 'admin';
 
       // 複数タブ／ウィンドウ間の即時同期用 BroadcastChannel
       const syncChannel = ('BroadcastChannel' in window)
@@ -807,7 +811,7 @@
         },
         currentCard: null,
         showcaseCards: [],
-        showcaseSettings: { rows: 2, max: 60, speed: 1, cutin: true },
+        showcaseSettings: { rows: 2, max: 60, speed: 20, cutin: true },
         showcaseSettingsSig: '',
         sessionClientVersion: '',
         knownCardIds: new Set(),
@@ -2419,6 +2423,21 @@
       }
 
       // 総管理画面の展示設定をサーバーから取り直す (変わっていたら true)
+      // 速さスライダー値 (1〜100、20 = 1倍) → 倍率。旧・倍率形式 (2.5以下) はそのまま倍率として扱う
+      function showcaseSpeedMultiplier(v) {
+        const n = Number(v);
+        if (!Number.isFinite(n) || n <= 0) return 1;
+        if (n <= 2.5) return n;
+        return Math.pow(n / 20, 2);
+      }
+      function showcaseSpeedLabel(v) {
+        const n = Math.min(100, Math.max(1, Math.round(Number(v) || 20)));
+        const mult = showcaseSpeedMultiplier(n);
+        const multText = mult >= 10 ? String(Math.round(mult)) : (Math.round(mult * 10) / 10).toString();
+        const tier = n >= 90 ? 'ちょうこうそく！！' : n >= 65 ? 'すごくはやい' : n >= 40 ? 'はやい' : n >= 15 ? 'ふつう' : 'ゆっくり';
+        return `${n}（${tier} ×${multText}）`;
+      }
+
       // 新しい版 (デプロイ) が出ていたら、開きっぱなしの端末も自動で開き直す
       function checkClientVersion(data) {
         if (!data || !data.clientVersion || data.clientVersion === 'unknown') return;
@@ -2441,7 +2460,7 @@
             const sig = JSON.stringify(data.showcase);
             if (sig !== state.showcaseSettingsSig) {
               state.showcaseSettingsSig = sig;
-              state.showcaseSettings = { rows: 2, max: 60, speed: 1, cutin: true, ...data.showcase };
+              state.showcaseSettings = { rows: 2, max: 60, speed: 20, cutin: true, ...data.showcase };
               return true;
             }
           }
@@ -2599,7 +2618,7 @@
         const bottomCards = rowsSetting === 1 ? [] : cards.filter((_, i) => i % 2 === 1);
         const laneBottomWrap = document.getElementById('showcase-lane-bottom');
         if (laneBottomWrap) laneBottomWrap.classList.toggle('hidden', bottomCards.length === 0);
-        const SPEED_PX_PER_SEC = 33.5 * (Number(state.showcaseSettings && state.showcaseSettings.speed) || 1); // 管理画面の速さ設定を反映
+        const SPEED_PX_PER_SEC = 33.5 * showcaseSpeedMultiplier(state.showcaseSettings && state.showcaseSettings.speed); // 管理画面の速さスライダーを反映
 
         async function buildLane(track, laneCards, targetCount) {
           track.style.visibility = 'hidden';
@@ -2707,7 +2726,7 @@
         // 上下まったく同じ速さ・同じ移動量で流す (つなぎ目も上下とも同じ条件で消える)
         const sharedShift = shiftTop || shiftBottom;
         if (sharedShift > 0) {
-          const sharedDuration = `${Math.max(8, sharedShift / SPEED_PX_PER_SEC)}s`;
+          const sharedDuration = `${Math.max(2, sharedShift / SPEED_PX_PER_SEC)}s`;
           for (const track of [trackTop, trackBottom]) {
             if (track.children.length > 0) {
               track.style.setProperty('--loop-shift', `-${sharedShift}px`);
@@ -3041,6 +3060,11 @@
           loadConsoleCards();
         }
         function closeAdminConsole() {
+          if (isAdminMode) {
+            window.close(); // 管理タブのときはタブ自体を閉じる
+            setTimeout(() => { if (consoleEl) consoleEl.classList.add('hidden'); }, 300);
+            return;
+          }
           if (consoleEl) consoleEl.classList.add('hidden');
         }
         const consoleCloseBtn = document.getElementById('btn-admin-console-close');
@@ -3057,12 +3081,23 @@
             clicks.push(now);
             if (clicks.length >= 3) {
               clicks = [];
-              openAdminConsole();
+              // 総管理画面は新しいタブで開く (ポップアップが止められたらその場で開く)
+              const tab = window.open('?mode=admin', '_blank');
+              if (!tab) openAdminConsole();
             }
           });
         }
         attachLogoTripleClick(document.getElementById('booth-logo'));
         attachLogoTripleClick(document.getElementById('showcase-logo'));
+
+        // ?mode=admin で開かれたタブでは、総管理画面を最初から開いておく
+        if (isAdminMode) {
+          const boothAppEl = document.getElementById('booth-app');
+          if (boothAppEl) boothAppEl.classList.add('hidden');
+          if (consoleCloseBtn) consoleCloseBtn.textContent = '✕ タブを閉じる';
+          // IIFE内の const 関数が初期化されてから開く (TDZ回避のため次タスクで実行)
+          setTimeout(() => openAdminConsole(), 0);
+        }
 
         // ============ カード管理 (一覧・フィルター・1枚削除・リセット) ============
         let consoleCards = [];
@@ -3191,8 +3226,23 @@
           }
         });
 
-        // ============ 展示設定のドラフト (保存ボタンでAPI設定と一緒に送る) ============
-        let showcaseDraft = { rows: 2, max: 60, speed: 1, cutin: true };
+        // ============ 展示設定 (変えた瞬間にサーバーへ送って全端末へ即反映) ============
+        let showcaseDraft = { rows: 2, max: 60, speed: 20, cutin: true };
+        let showcasePushTimer = null;
+        async function pushShowcaseSettingsNow() {
+          try {
+            await fetch('/api/admin/settings', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ showcase: { ...showcaseDraft } })
+            });
+          } catch (_) { /* 接続できないときは次の操作で送り直す */ }
+        }
+        function pushShowcaseSettings(debounce) {
+          if (showcasePushTimer) clearTimeout(showcasePushTimer);
+          if (debounce) showcasePushTimer = setTimeout(pushShowcaseSettingsNow, 300);
+          else pushShowcaseSettingsNow();
+        }
         function renderShowcaseSettings() {
           const segOn = 'bg-cyan-600 text-white border-cyan-400';
           const segOff = 'bg-slate-800 text-slate-300 border-slate-600 hover:bg-slate-700';
@@ -3202,10 +3252,10 @@
           if (r2) r2.className = `px-4 py-2 rounded-lg text-xs font-bold border transition active:scale-95 ${showcaseDraft.rows === 2 ? segOn : segOff}`;
           const maxInput = document.getElementById('sc-max');
           if (maxInput && document.activeElement !== maxInput) maxInput.value = String(showcaseDraft.max);
-          document.querySelectorAll('.sc-speed').forEach((b) => {
-            const active = Number(b.dataset.scSpeed) === Number(showcaseDraft.speed);
-            b.className = `sc-speed px-3 py-2 rounded-lg text-xs font-bold border transition active:scale-95 ${active ? segOn : segOff}`;
-          });
+          const speedRange = document.getElementById('sc-speed-range');
+          if (speedRange) speedRange.value = String(showcaseDraft.speed);
+          const speedLabel = document.getElementById('sc-speed-label');
+          if (speedLabel) speedLabel.textContent = showcaseSpeedLabel(showcaseDraft.speed);
           const cutinBtn = document.getElementById('btn-scutin-toggle');
           if (cutinBtn) {
             cutinBtn.textContent = showcaseDraft.cutin ? 'オン' : 'オフ';
@@ -3214,15 +3264,17 @@
         }
         const scR1 = document.getElementById('sc-rows-1');
         const scR2 = document.getElementById('sc-rows-2');
-        if (scR1) scR1.addEventListener('click', () => { showcaseDraft.rows = 1; playSound('pop'); renderShowcaseSettings(); });
-        if (scR2) scR2.addEventListener('click', () => { showcaseDraft.rows = 2; playSound('pop'); renderShowcaseSettings(); });
+        if (scR1) scR1.addEventListener('click', () => { showcaseDraft.rows = 1; playSound('pop'); renderShowcaseSettings(); pushShowcaseSettings(false); });
+        if (scR2) scR2.addEventListener('click', () => { showcaseDraft.rows = 2; playSound('pop'); renderShowcaseSettings(); pushShowcaseSettings(false); });
         const scMaxInput = document.getElementById('sc-max');
-        if (scMaxInput) scMaxInput.addEventListener('change', () => { showcaseDraft.max = Math.min(60, Math.max(6, Math.round(Number(scMaxInput.value) || 60))); scMaxInput.value = String(showcaseDraft.max); });
-        document.querySelectorAll('.sc-speed').forEach((b) => {
-          b.addEventListener('click', () => { showcaseDraft.speed = Number(b.dataset.scSpeed); playSound('pop'); renderShowcaseSettings(); });
-        });
+        if (scMaxInput) scMaxInput.addEventListener('change', () => { showcaseDraft.max = Math.min(60, Math.max(6, Math.round(Number(scMaxInput.value) || 60))); scMaxInput.value = String(showcaseDraft.max); pushShowcaseSettings(false); });
+        const speedRangeEl = document.getElementById('sc-speed-range');
+        if (speedRangeEl) {
+          speedRangeEl.addEventListener('input', () => { showcaseDraft.speed = Number(speedRangeEl.value); renderShowcaseSettings(); pushShowcaseSettings(true); });
+          speedRangeEl.addEventListener('change', () => { pushShowcaseSettings(false); });
+        }
         const scCutinBtn = document.getElementById('btn-scutin-toggle');
-        if (scCutinBtn) scCutinBtn.addEventListener('click', () => { showcaseDraft.cutin = !showcaseDraft.cutin; playSound('pop'); renderShowcaseSettings(); });
+        if (scCutinBtn) scCutinBtn.addEventListener('click', () => { showcaseDraft.cutin = !showcaseDraft.cutin; playSound('pop'); renderShowcaseSettings(); pushShowcaseSettings(false); });
         renderShowcaseSettings();
 
         const toggle = document.getElementById('btn-admin-mode-toggle');
