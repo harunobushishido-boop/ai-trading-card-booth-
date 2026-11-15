@@ -662,7 +662,7 @@
         <div id="console-log" class="space-y-1 text-[11px] text-slate-400" style="max-height:9rem; overflow-y:auto;"></div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">📊 カード生成数</h4>
         <div id="console-stats" class="text-xs text-slate-200">読み込み中…</div>
-        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💻 接続中の端末（メモリ状況）</h4>
+        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💻 接続中の端末（メモリ・CPU状況）</h4>
         <div id="console-devices" class="space-y-2 text-xs text-slate-200">読み込み中…</div>
       </section>
 
@@ -2800,7 +2800,19 @@
         }
         return id;
       })();
+      // CPU負荷の目安: 50ms以上かかった処理 (ロングタスク) の合計時間を貯める
+      let longTaskMs = 0;
+      try {
+        const po = new PerformanceObserver((list) => { for (const e of list.getEntries()) longTaskMs += e.duration; });
+        po.observe({ entryTypes: ['longtask'] });
+      } catch (_) { /* 測れない環境では CPU は空欄になる */ }
+      let rafFrames = 0;
+      (function countFrames() { rafFrames += 1; requestAnimationFrame(countFrames); })();
       async function pingDeviceStatus() {
+        const cpuPct = Math.min(100, Math.round(longTaskMs / 10)); // 直近約1秒のロングタスク合計 → %
+        longTaskMs = 0;
+        const fps = rafFrames;
+        rafFrames = 0;
         try {
           const mem = (typeof performance !== 'undefined' && performance.memory) ? performance.memory : null;
           await fetch('/api/device/ping', {
@@ -2812,13 +2824,16 @@
               mode: isAdminMode ? 'admin' : (isShowcaseMode ? 'showcase' : 'booth'),
               usedMB: mem ? mem.usedJSHeapSize / 1048576 : null,
               limitMB: mem ? mem.jsHeapSizeLimit / 1048576 : null,
-              deviceMemoryGB: typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null
+              deviceMemoryGB: typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null,
+              cpuPct,
+              fps,
+              cores: typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : null
             })
           });
         } catch (_) { /* 接続できないときは何もしない */ }
       }
       pingDeviceStatus();
-      setInterval(pingDeviceStatus, 5000);
+      setInterval(pingDeviceStatus, 1000);
 
       async function bootstrap() {
         await checkServerStatus();
@@ -3091,7 +3106,7 @@
           if (!consoleEl) return;
           consoleEl.classList.remove('hidden');
           if (consoleStatusTimer) clearInterval(consoleStatusTimer);
-          consoleStatusTimer = setInterval(() => { refreshAdminStatus(); }, 5000);
+          consoleStatusTimer = setInterval(() => { refreshAdminStatus(); }, 2000);
           playSound('success');
           updateAdminModeUI();
           if (typeof updateNotifyUI === 'function') updateNotifyUI();
@@ -3577,7 +3592,7 @@
                 ${cell('総生成数', st.total)}${cell('今日', st.today)}${cell('お客さん', st.customer)}${cell('サンプル', st.samples)}${cell('画像の再生成', st.regen)}
               </div>
               <p class="text-[11px] text-slate-400">レアリティ内訳： N ${rar.N || 0} ／ R ${rar.R || 0} ／ SR ${rar.SR || 0} ／ UR ${rar.UR || 0} ／ LR ${rar.LR || 0}（サーバー再起動でリセット）</p>
-              ${d.serverMemory ? `<p class="text-[11px] text-slate-400 mt-1">サーバーのメモリ： RSS ${d.serverMemory.rssMB}MB ／ ヒープ ${d.serverMemory.heapMB}MB</p>` : ''}`;
+              ${d.serverMemory ? `<p class="text-[11px] text-slate-400 mt-1">サーバー： メモリ RSS ${d.serverMemory.rssMB}MB ／ ヒープ ${d.serverMemory.heapMB}MB${typeof d.serverCpuPct === 'number' ? ` ・ CPU 約${d.serverCpuPct}%` : ''}</p>` : ''}`;
           }
           const devBox = document.getElementById('console-devices');
           if (devBox) {
@@ -3594,8 +3609,9 @@
                 </div>
                 ${pct != null ? `<div class="h-2 rounded bg-slate-800 mt-1.5 overflow-hidden"><div class="${barColor} h-full" style="width:${pct}%"></div></div>
                 <p class="text-[10px] text-slate-400 mt-1">メモリ使用量 ${dev.usedMB}MB ／ 上限 ${dev.limitMB}MB（${pct}%）${dev.deviceMemoryGB ? ` ・ 端末メモリ約${dev.deviceMemoryGB}GB` : ''}</p>` : '<p class="text-[10px] text-slate-500 mt-1">メモリ情報なし（この端末のブラウザでは取得できません）</p>'}
+                <p class="text-[10px] text-slate-400 mt-0.5">CPU負荷 ${dev.cpuPct != null ? `約${dev.cpuPct}%` : '—'}${dev.fps != null ? ` ・ 描画 ${dev.fps} FPS` : ''}${dev.cores ? ` ・ ${dev.cores}コア` : ''}</p>
               </div>`;
-            }).join('') : '<p class="text-slate-500">まだ報告している端末がありません（各端末でページを開くと5秒ごとに報告されます）</p>';
+            }).join('') : '<p class="text-slate-500">まだ報告している端末がありません（各端末でページを開くと1秒ごとに報告されます）</p>';
           }
         } catch (err) {
           box.innerHTML = adminRow('サーバー', false, `状態取得に失敗: ${err.message}`);

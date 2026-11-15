@@ -1327,10 +1327,26 @@ app.post('/api/device/ping', (req, res) => {
     usedMB: Number.isFinite(b.usedMB) ? Math.round(b.usedMB) : null,
     limitMB: Number.isFinite(b.limitMB) ? Math.round(b.limitMB) : null,
     deviceMemoryGB: Number.isFinite(b.deviceMemoryGB) ? b.deviceMemoryGB : null,
+    cpuPct: Number.isFinite(b.cpuPct) ? Math.min(100, Math.max(0, Math.round(b.cpuPct))) : null,
+    fps: Number.isFinite(b.fps) ? Math.round(b.fps) : null,
+    cores: Number.isFinite(b.cores) ? Math.round(b.cores) : null,
     lastSeen: Date.now(),
   });
   res.json({ ok: true });
 });
+
+let lastCpuUsage = process.cpuUsage();
+let lastCpuAt = Date.now();
+function serverCpuPct() {
+  const nowUsage = process.cpuUsage();
+  const nowAt = Date.now();
+  const elapsedUs = Math.max(1, (nowAt - lastCpuAt) * 1000);
+  const usedUs = (nowUsage.user + nowUsage.system) - (lastCpuUsage.user + lastCpuUsage.system);
+  lastCpuUsage = nowUsage;
+  lastCpuAt = nowAt;
+  const cores = Math.max(1, (require('os').cpus() || []).length);
+  return Math.min(100, Math.round((usedUs / elapsedUs) * 100 / cores));
+}
 
 app.get('/api/admin/status', (req, res) => {
   res.json({
@@ -1359,6 +1375,7 @@ app.get('/api/admin/status', (req, res) => {
       rssMB: Math.round(process.memoryUsage().rss / 1048576),
       heapMB: Math.round(process.memoryUsage().heapUsed / 1048576),
     },
+    serverCpuPct: serverCpuPct(),
     log: adminLog,
   });
 });
