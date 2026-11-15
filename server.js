@@ -69,11 +69,24 @@ function makeCombinedSignal(externalSignal, timeoutMs) {
 // 設定画面から変更できる実行時設定。初期値は環境変数、変更は /tmp に保存され、
 // サーバーの再起動で環境変数の初期値に戻る。
 const IMAGE_PROVIDER_KEYS = ['cloudflare', 'pollinations', 'horde', 'gemini'];
+const SHOWCASE_SPEEDS = [0.5, 1, 1.5, 2];
 const runtimeSettings = {
   imageOrder: IMAGE_PROVIDER_ORDER.filter((p) => IMAGE_PROVIDER_KEYS.includes(p)),
   imageEnabled: { cloudflare: true, pollinations: true, horde: true, gemini: true },
   raceStaggerMs: IMAGE_RACE_STAGGER_MS,
+  // 展示 (回転寿司) の設定。総管理画面から変更し、全端末が /api/status 経由で受け取る
+  showcase: { rows: 2, max: 60, speed: 1, cutin: true },
 };
+function sanitizeShowcase(input, base) {
+  const out = { ...base };
+  if (input && typeof input === 'object') {
+    if (input.rows === 1 || input.rows === 2) out.rows = input.rows;
+    if (Number.isFinite(input.max)) out.max = Math.min(60, Math.max(6, Math.round(input.max)));
+    if (SHOWCASE_SPEEDS.includes(Number(input.speed))) out.speed = Number(input.speed);
+    if (typeof input.cutin === 'boolean') out.cutin = input.cutin;
+  }
+  return out;
+}
 for (const k of IMAGE_PROVIDER_KEYS) {
   if (!runtimeSettings.imageOrder.includes(k)) runtimeSettings.imageOrder.push(k);
 }
@@ -92,6 +105,9 @@ try {
   }
   if (Number.isFinite(saved.raceStaggerMs)) {
     runtimeSettings.raceStaggerMs = Math.min(3600000, Math.max(0, Math.round(saved.raceStaggerMs)));
+  }
+  if (saved.showcase) {
+    runtimeSettings.showcase = sanitizeShowcase(saved.showcase, runtimeSettings.showcase);
   }
 } catch (_) { /* 保存済み設定がなければ初期値のまま */ }
 function saveRuntimeSettings() {
@@ -894,6 +910,7 @@ app.get('/api/status', (req, res) => {
     hasFilebase: HAS_FILEBASE,
     storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
     cardCount: cards.length,
+    showcase: runtimeSettings.showcase,
   });
 });
 
@@ -1258,6 +1275,7 @@ app.get('/api/admin/status', (req, res) => {
     imageOrder: runtimeSettings.imageOrder,
     imageEnabled: runtimeSettings.imageEnabled,
     raceStaggerMs: runtimeSettings.raceStaggerMs,
+    showcase: runtimeSettings.showcase,
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
     cardCount: cards.length,
     cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl).length,
@@ -1272,7 +1290,11 @@ app.post('/api/admin/settings', (req, res) => {
     imageOrder: runtimeSettings.imageOrder,
     imageEnabled: { ...runtimeSettings.imageEnabled },
     raceStaggerMs: runtimeSettings.raceStaggerMs,
+    showcase: { ...runtimeSettings.showcase },
   };
+  if (body.showcase) {
+    next.showcase = sanitizeShowcase(body.showcase, next.showcase);
+  }
   if (Array.isArray(body.imageOrder)) {
     const order = [...new Set(body.imageOrder.map((p) => String(p).toLowerCase()).filter((p) => IMAGE_PROVIDER_KEYS.includes(p)))];
     for (const k of IMAGE_PROVIDER_KEYS) if (!order.includes(k)) order.push(k);
@@ -1292,9 +1314,10 @@ app.post('/api/admin/settings', (req, res) => {
   runtimeSettings.imageOrder = next.imageOrder;
   runtimeSettings.imageEnabled = next.imageEnabled;
   runtimeSettings.raceStaggerMs = next.raceStaggerMs;
+  runtimeSettings.showcase = next.showcase;
   saveRuntimeSettings();
-  logAdmin('admin-settings', JSON.stringify(runtimeSettings).slice(0, 200));
-  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs });
+  logAdmin('admin-settings', JSON.stringify(runtimeSettings).slice(0, 240));
+  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, showcase: runtimeSettings.showcase });
 });
 
 app.post('/api/admin/test', async (req, res) => {

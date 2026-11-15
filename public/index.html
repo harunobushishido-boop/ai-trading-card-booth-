@@ -192,7 +192,7 @@
   <div id="booth-app" class="h-screen w-screen overflow-hidden flex flex-col furigana-on">
     <!-- ヘッダーバー (高さ固定・見切れ防止) -->
     <header class="h-14 shrink-0 px-3 md:px-6 border-b border-cyan-500/30 bg-slate-950/85 backdrop-blur-md flex items-center justify-between gap-2 z-20">
-      <div class="flex items-center gap-2.5 min-w-0" title="">
+      <div id="booth-logo" class="flex items-center gap-2.5 min-w-0 cursor-pointer select-none" title="AI CARD STUDIO">
         <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 via-blue-500 to-fuchsia-600 p-0.5 shadow-lg shadow-cyan-500/30 shrink-0">
           <div class="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
             <svg class="w-5 h-5 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -235,13 +235,6 @@
             <line x1="23" y1="9" x2="17" y2="15"></line>
             <line x1="17" y1="9" x2="23" y2="15"></line>
           </svg>
-        </button>
-
-        <!-- 設定ボタン (スタッフ用) -->
-        <button id="btn-open-settings" type="button" title="設定（スタッフ用）"
-          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-100 border border-slate-500/50 transition active:scale-95">
-          <span>⚙️</span>
-          <span><ruby>設定<rt>せってい</rt></ruby></span>
         </button>
 
         <!-- 外部展示モニター起動ボタン -->
@@ -475,7 +468,7 @@
   <div id="showcase-app" class="hidden h-screen w-screen overflow-hidden flex flex-col bg-slate-950">
     <!-- ショーケースヘッダー -->
     <header class="h-16 shrink-0 px-4 md:px-8 border-b border-cyan-500/30 bg-slate-950/90 backdrop-blur-md flex items-center justify-between z-20">
-      <div class="flex items-center gap-3">
+      <div id="showcase-logo" class="flex items-center gap-3 cursor-pointer select-none" title="LEGENDARY CARD GALLERY">
         <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-cyan-400 via-purple-500 to-amber-400 p-0.5 shadow-lg shadow-cyan-500/30">
           <div class="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center">
             <svg class="w-6 h-6 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -544,7 +537,7 @@
             <!-- JSでカード＋ネオン発光台座＋ナンバープレートを動的生成 -->
           </div>
         </div>
-        <div class="w-full overflow-hidden py-1">
+        <div id="showcase-lane-bottom" class="w-full overflow-hidden py-1">
           <div id="showcase-track-bottom" class="showcase-track items-center gap-8 md:gap-12 px-8">
             <!-- 下の列: 上の列のカードの間にカードが来るよう半分ずらす -->
           </div>
@@ -644,81 +637,127 @@
   <!-- 3. トースト通知バー -->
 
   <!-- 2.5 設定モーダル (スタッフ用) -->
-  <!-- 設定用パスワード (スタッフのみが開けるようにする簡易ロック) -->
-  <div id="password-modal" class="hidden fixed inset-0 z-[65] bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="password-panel bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-md w-full shadow-2xl">
-      <h3 class="font-display text-base font-black text-white mb-1">🔒 スタッフ<ruby>専用<rt>せんよう</rt></ruby></h3>
-      <p class="text-[11px] text-slate-400 mb-4"><ruby>設定<rt>せってい</rt></ruby>を<ruby>開<rt>ひら</rt></ruby>くには パスワードを<ruby>入力<rt>にゅうりょく</rt></ruby>してください<br>「6<ruby>年<rt>ねん</rt></ruby>4<ruby>組<rt>くみ</rt></ruby>」は半角・ローマ字・ひらがなでもOK</p>
-      <input id="password-input" type="text" autocomplete="off" class="w-full rounded-xl border border-slate-600 bg-slate-950 px-3 py-2.5 text-white text-base font-bold outline-none focus:border-cyan-400" placeholder="パスワード">
-      <p id="password-error" class="hidden text-xs font-bold text-red-400 mt-2">パスワードが ちがいます</p>
-      <div class="flex gap-2 mt-4">
-        <button id="btn-password-cancel" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">キャンセル</button>
-        <button id="btn-password-ok" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-md transition active:scale-95"><ruby>開<rt>ひら</rt></ruby>く</button>
+  <!-- =====================================================================
+       総管理画面 (左上ロゴを3回クリックで開く。管理用Chromebook専用)
+       サーバー設定は全端末に反映される
+       ===================================================================== -->
+  <div id="admin-console" class="hidden fixed inset-0 z-[80] bg-slate-950 overflow-y-auto">
+    <div class="max-w-5xl mx-auto p-4 md:p-6 pb-16">
+      <div class="flex items-center justify-between gap-3 mb-1">
+        <h2 class="font-display font-black text-lg md:text-xl text-white tracking-wider">🛠 総管理画面</h2>
+        <button id="btn-admin-console-close" type="button" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-sm font-bold border border-slate-600 transition active:scale-95">✕ 閉じる</button>
       </div>
-    </div>
-  </div>
+      <p class="text-[11px] text-slate-400 mb-5">この画面の設定（API・展示・カード管理）はサーバーに保存され、<strong class="text-slate-200">全ての端末に反映</strong>されます。「この端末の設定」だけは、この端末だけに効きます。サーバー再起動でAPI・展示設定は初期値に戻ります。</p>
 
-  <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-md w-full shadow-2xl max-h-[92vh] overflow-y-auto">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="font-display font-black text-base text-white tracking-wider">⚙️ <ruby>設定<rt>せってい</rt></ruby>（スタッフ用）</h2>
-        <button id="btn-settings-close" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-600 transition">✕ <ruby>閉<rt>と</rt></ruby>じる</button>
-      </div>
-      <p class="text-xs font-bold text-amber-200 mb-1.5">サンプルカードの作成</p>
-      <p class="text-[11px] text-slate-400 mb-2">本番前にスタッフが<ruby>作る<rt>つくる</rt></ruby>カードは、<ruby>管理者<rt>かんりしゃ</rt></ruby>モードで作成すると「サンプル」として登録され、<ruby>展示<rt>てんじ</rt></ruby>モニターでも「サンプル」と<ruby>表示<rt>ひょうじ</rt></ruby>されます。</p>
-      <button id="btn-admin-mode-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-md transition active:scale-95"><ruby>管理者<rt>かんりしゃ</rt></ruby>モードで続行</button>
-      <p id="settings-admin-state" class="text-[11px] text-slate-400 mt-1.5"><ruby>現在<rt>げんざい</rt></ruby>：通常モード</p>
-      <div class="border-t border-slate-700 my-4"></div>
-      <p class="text-xs font-bold text-emerald-300 mb-1.5">ふりがな</p>
-      <p id="settings-furigana-state" class="text-[11px] text-slate-400 mb-2"><ruby>現在<rt>げんざい</rt></ruby>：ふりがな<ruby>表示<rt>ひょうじ</rt></ruby>中（<ruby>漢字<rt>かんじ</rt></ruby>の上に<ruby>読み仮名<rt>よみがな</rt></ruby>が出ます）</p>
-      <button id="btn-furigana-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95">ふりがなをオフにする</button>
-      <div class="border-t border-slate-700 my-4"></div>
-      <p class="text-xs font-bold text-amber-300 mb-1.5"><ruby>通知<rt>つうち</rt></ruby></p>
-      <p id="settings-notify-state" class="text-[11px] text-slate-400 mb-2">現在：未設定</p>
-      <button id="btn-notify-permission" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95 disabled:opacity-40"><ruby>通知<rt>つうち</rt></ruby>の<ruby>許可<rt>きょか</rt></ruby>を求める</button>
-      <p class="text-[10px] text-slate-500 mt-1.5">許可すると、カードができたときに画像付きの通知がパソコンの画面にも出ます。</p>
-      <div class="border-t border-slate-700 my-4"></div>
-      <p class="text-xs font-bold text-fuchsia-300 mb-1.5">API<ruby>設定<rt>せってい</rt></ruby></p>
-      <p class="text-[11px] text-slate-400 mb-2"><ruby>画像<rt>がぞう</rt></ruby><ruby>生成<rt>せいせい</rt></ruby>APIの<ruby>優先順位<rt>ゆうせんじゅんい</rt></ruby>（▲▼で<ruby>並<rt>なら</rt></ruby>び<ruby>替<rt>か</rt></ruby>え）と、使うAPIのオン/オフ、<ruby>予備<rt>よび</rt></ruby>を<ruby>始<rt>はじ</rt></ruby>めるまでの<ruby>秒数<rt>びょうすう</rt></ruby>を<ruby>変更<rt>へんこう</rt></ruby>できます。</p>
-      <div id="api-order-list" class="space-y-2 mb-3"></div>
-      <label class="flex items-center justify-between gap-3 mb-1.5">
-        <span class="text-[11px] text-slate-300"><ruby>予備<rt>よび</rt></ruby>のAPIを<ruby>並列<rt>へいれつ</rt></ruby>で<ruby>始<rt>はじ</rt></ruby>めるまでの<ruby>秒数<rt>びょうすう</rt></ruby></span>
-        <input id="api-stagger-sec" type="number" min="0" max="600" step="5" value="120" class="w-20 rounded-lg border border-slate-600 bg-slate-950 px-2 py-1.5 text-white text-sm font-bold">
-      </label>
-      <p class="text-[10px] text-slate-500 mb-3">0にすると<ruby>予備<rt>よび</rt></ruby>は<ruby>始<rt>はじ</rt></ruby>めません（<ruby>失敗<rt>しっぱい</rt></ruby>したときだけ<ruby>切<rt>き</rt></ruby>り<ruby>替<rt>か</rt></ruby>わります）。</p>
-      <button id="btn-api-settings-save" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95 disabled:opacity-40">API<ruby>設定<rt>せってい</rt></ruby>を<ruby>保存<rt>ほぞん</rt></ruby>する</button>
-      <p class="text-[10px] text-slate-500 mt-1.5">サーバーの<ruby>再起動<rt>さいきどう</rt></ruby>で<ruby>初期値<rt>しょきち</rt></ruby>に<ruby>戻<rt>もど</rt></ruby>ります。</p>
-      <div class="border-t border-slate-700 my-4"></div>
-      <p class="text-xs font-bold text-cyan-200 mb-1.5"><ruby>接続<rt>せつぞく</rt></ruby>テスト</p>
-      <p class="text-[11px] text-slate-400 mb-2">Gemini・Cloudflare（<ruby>画像<rt>がぞう</rt></ruby><ruby>生成<rt>せいせい</rt></ruby>）・Filebaseが<ruby>本当<rt>ほんとう</rt></ruby>に応答するか、その場で実測します。<ruby>生成<rt>せいせい</rt></ruby>がおかしいときはまずここで<ruby>確認<rt>かくにん</rt></ruby>してください。</p>
-      <button id="btn-settings-test" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md transition active:scale-95"><ruby>接続<rt>せつぞく</rt></ruby>テストを実行</button>
-      <pre id="settings-test-result" class="hidden mt-2 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:10rem; overflow-y:auto;"></pre>
-      <div class="border-t border-slate-700 my-4"></div>
-      <p class="text-xs font-bold text-red-300 mb-1.5">データの<ruby>削除<rt>さくじょ</rt></ruby></p>
-      <p class="text-[11px] text-slate-400 mb-2">Filebaseに<ruby>保存<rt>ほぞん</rt></ruby>されたカード<ruby>画像<rt>がぞう</rt></ruby>データを全て<ruby>削除<rt>さくじょ</rt></ruby>します（<ruby>展示<rt>てんじ</rt></ruby>中のカード<ruby>表示<rt>ひょうじ</rt></ruby>は残ります）。<ruby>展示<rt>てんじ</rt></ruby>のリセットを行うと、Filebaseのデータも一緒に消えます。</p>
-      <button id="btn-purge-filebase" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95">Filebaseのデータを全て消す</button>
-      <button id="btn-purge-filebase-confirm" type="button" class="hidden w-full py-2.5 rounded-xl font-bold text-sm bg-red-600 hover:bg-red-500 text-white shadow-md transition active:scale-95"><ruby>本当<rt>ほんとう</rt></ruby>に<ruby>削除<rt>さくじょ</rt></ruby>する（取り消せません）</button>
-    </div>
-  </div>
+      <!-- 状態 -->
+      <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="font-display font-black text-sm text-cyan-200 tracking-wider">📡 接続・状態</h3>
+          <button id="btn-console-refresh" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-600 transition active:scale-95">状態を更新</button>
+        </div>
+        <div id="console-status" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
+        <button id="btn-settings-test" type="button" class="w-full mt-3 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md transition active:scale-95">接続テストを実行</button>
+        <pre id="settings-test-result" class="hidden mt-2 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:10rem; overflow-y:auto;"></pre>
+        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">最近の動作ログ</h4>
+        <div id="console-log" class="space-y-1 text-[11px] text-slate-400" style="max-height:9rem; overflow-y:auto;"></div>
+      </section>
 
-  <!-- 3. 管理画面モーダル (画面操作からは開けない。接続確認はサーバーの /api/admin/* で実施) -->
-  <div id="admin-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
-    <div class="bg-slate-900 border border-slate-700 rounded-2xl p-5 max-w-lg w-full shadow-2xl" style="max-height:90vh; overflow-y:auto;">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="font-display font-black text-base text-white tracking-wider">🛠 管理画面（<ruby>接続<rt>せつぞく</rt></ruby>チェック）</h2>
-        <button id="btn-admin-close" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold border border-slate-600 transition">✕ <ruby>閉<rt>と</rt></ruby>じる</button>
-      </div>
-      <div id="admin-status" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
-      <div class="flex flex-wrap gap-2 mt-4">
-        <button id="btn-admin-test-gemini" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-cyan-500 to-blue-500 text-white transition active:scale-95">Geminiテスト</button>
-        <button id="btn-admin-test-cloudflare" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-fuchsia-500 to-purple-500 text-white transition active:scale-95">Cloudflareテスト</button>
-        <button id="btn-admin-test-filebase" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-emerald-500 to-teal-500 text-white transition active:scale-95">Filebaseテスト</button>
-        <button id="btn-admin-test-all" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-700 hover:bg-slate-600 text-white border border-slate-500 transition active:scale-95"><ruby>全部<rt>ぜんぶ</rt></ruby>テスト</button>
-        <button id="btn-admin-refresh" type="button" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><ruby>状態<rt>じょうたい</rt></ruby>を更新</button>
-      </div>
-      <pre id="admin-test-result" class="hidden mt-3 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:12rem; overflow-y:auto;"></pre>
-      <h3 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">最近の<ruby>動作<rt>どうさ</rt></ruby>ログ</h3>
-      <div id="admin-log" class="space-y-1 text-[11px] text-slate-400" style="max-height:10rem; overflow-y:auto;"></div>
+      <!-- カード管理 -->
+      <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+        <div class="flex items-center justify-between mb-1">
+          <h3 class="font-display font-black text-sm text-amber-200 tracking-wider">🃏 カード管理（回転寿司から削除）</h3>
+          <button id="btn-console-cards-refresh" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-600 transition active:scale-95">一覧を更新</button>
+        </div>
+        <p id="console-card-counts" class="text-[11px] text-slate-400 mb-3">読み込み中…</p>
+        <div class="flex gap-2 mb-3">
+          <button type="button" data-card-filter="all" class="console-filter px-3 py-1.5 rounded-lg text-xs font-bold border transition active:scale-95">全部</button>
+          <button type="button" data-card-filter="customer" class="console-filter px-3 py-1.5 rounded-lg text-xs font-bold border transition active:scale-95">お客さんのカード</button>
+          <button type="button" data-card-filter="sample" class="console-filter px-3 py-1.5 rounded-lg text-xs font-bold border transition active:scale-95">サンプル</button>
+        </div>
+        <div id="console-card-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5"></div>
+        <p id="console-card-empty" class="hidden text-xs text-slate-500 py-4 text-center">カードがありません</p>
+      </section>
+
+      <!-- 画像生成API -->
+      <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+        <h3 class="font-display font-black text-sm text-fuchsia-300 tracking-wider mb-1">🎨 画像生成API</h3>
+        <p class="text-[11px] text-slate-400 mb-3">画像生成APIの優先順位（▲▼で並び替え）と、使うAPIのオン/オフ、予備を始めるまでの秒数を変更できます。</p>
+        <div id="api-order-list" class="space-y-2 mb-3"></div>
+        <label class="flex items-center justify-between gap-3 mb-1.5">
+          <span class="text-[11px] text-slate-300">予備のAPIを並列で始めるまでの秒数</span>
+          <input id="api-stagger-sec" type="number" min="0" max="600" step="5" value="120" class="w-20 rounded-lg border border-slate-600 bg-slate-950 px-2 py-1.5 text-white text-sm font-bold">
+        </label>
+        <p class="text-[10px] text-slate-500">0にすると予備は始めません（失敗したときだけ切り替わります）。</p>
+      </section>
+
+      <!-- 展示設定 -->
+      <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+        <h3 class="font-display font-black text-sm text-emerald-300 tracking-wider mb-1">🍣 展示（回転寿司）の設定</h3>
+        <p class="text-[11px] text-slate-400 mb-3">展示モニターの流れ方を変えます。保存すると全ての展示モニターに数秒で反映されます。</p>
+        <div class="space-y-3">
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-xs font-bold text-slate-200">列の数</span>
+            <div class="flex gap-2">
+              <button type="button" id="sc-rows-1" class="px-4 py-2 rounded-lg text-xs font-bold border transition active:scale-95">1列</button>
+              <button type="button" id="sc-rows-2" class="px-4 py-2 rounded-lg text-xs font-bold border transition active:scale-95">2列（ずらし）</button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-xs font-bold text-slate-200">表示する枚数（新しい順）</span>
+            <input id="sc-max" type="number" min="6" max="60" step="1" value="60" class="w-20 rounded-lg border border-slate-600 bg-slate-950 px-2 py-1.5 text-white text-sm font-bold">
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-xs font-bold text-slate-200">流れる速さ</span>
+            <div class="flex gap-2">
+              <button type="button" data-sc-speed="0.5" class="sc-speed px-3 py-2 rounded-lg text-xs font-bold border transition active:scale-95">ゆっくり</button>
+              <button type="button" data-sc-speed="1" class="sc-speed px-3 py-2 rounded-lg text-xs font-bold border transition active:scale-95">ふつう</button>
+              <button type="button" data-sc-speed="1.5" class="sc-speed px-3 py-2 rounded-lg text-xs font-bold border transition active:scale-95">はやい</button>
+              <button type="button" data-sc-speed="2" class="sc-speed px-3 py-2 rounded-lg text-xs font-bold border transition active:scale-95">最速</button>
+            </div>
+          </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-xs font-bold text-slate-200">新着カードの「NEW LEGEND ARRIVED!」演出</span>
+            <button type="button" id="btn-scutin-toggle" class="px-4 py-2 rounded-lg text-xs font-bold border transition active:scale-95">オン</button>
+          </div>
+        </div>
+      </section>
+
+      <button id="btn-api-settings-save" type="button" class="w-full py-3 rounded-xl font-bold text-sm bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white shadow-md transition active:scale-95 disabled:opacity-40">サーバー設定を保存する（API＋展示）</button>
+      <p class="text-[10px] text-slate-500 mt-1.5 mb-4">画像生成APIと展示の設定をまとめて保存します。</p>
+
+      <!-- この端末の設定 -->
+      <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+        <h3 class="font-display font-black text-sm text-slate-200 tracking-wider mb-3">💻 この端末の設定</h3>
+        <p class="text-xs font-bold text-amber-200 mb-1.5">サンプルカードの作成</p>
+        <p class="text-[11px] text-slate-400 mb-2">管理者モードで作ったカードは「サンプル」として登録されます。本番前にスタッフがサンプルを作る端末でオンにしてください。</p>
+        <button id="btn-admin-mode-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white shadow-md transition active:scale-95">管理者モードで続行</button>
+        <p id="settings-admin-state" class="text-[11px] text-slate-400 mt-1.5">現在：通常モード</p>
+        <div class="border-t border-slate-700 my-4"></div>
+        <p class="text-xs font-bold text-emerald-300 mb-1.5">ふりがな</p>
+        <p id="settings-furigana-state" class="text-[11px] text-slate-400 mb-2">現在：ふりがな表示中</p>
+        <button id="btn-furigana-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95">ふりがなをオフにする</button>
+        <div class="border-t border-slate-700 my-4"></div>
+        <p class="text-xs font-bold text-amber-300 mb-1.5">通知</p>
+        <p id="settings-notify-state" class="text-[11px] text-slate-400 mb-2">現在：未設定</p>
+        <button id="btn-notify-permission" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95 disabled:opacity-40">通知の許可を求める</button>
+        <p class="text-[10px] text-slate-500 mt-1.5">許可すると、カードができたときに画像付きの通知がこの端末の画面にも出ます。</p>
+      </section>
+
+      <!-- 危険ゾーン -->
+      <section class="bg-slate-900 border border-red-500/40 rounded-2xl p-4">
+        <h3 class="font-display font-black text-sm text-red-300 tracking-wider mb-3">⚠️ データの削除</h3>
+        <p class="text-xs font-bold text-slate-200 mb-1.5">展示のリセット</p>
+        <p class="text-[11px] text-slate-400 mb-2">全端末の展示をリセットします。Filebaseのデータも一緒に消えます。</p>
+        <div class="flex gap-2 mb-4">
+          <button id="btn-console-reset-samples" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">サンプル3枚に戻す</button>
+          <button id="btn-console-reset-empty" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95">カードを全て消す</button>
+          <button id="btn-console-reset-confirm" type="button" class="hidden flex-1 py-2.5 rounded-xl font-bold text-xs bg-red-600 hover:bg-red-500 text-white shadow-md transition active:scale-95">本当に実行する</button>
+        </div>
+        <p class="text-xs font-bold text-slate-200 mb-1.5">Filebaseのデータ全削除</p>
+        <p class="text-[11px] text-slate-400 mb-2">Filebaseに保存されたカード画像データを全て削除します（展示中のカード表示は残ります）。</p>
+        <button id="btn-purge-filebase" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95">Filebaseのデータを全て消す</button>
+        <button id="btn-purge-filebase-confirm" type="button" class="hidden w-full py-2.5 rounded-xl font-bold text-sm bg-red-600 hover:bg-red-500 text-white shadow-md transition active:scale-95">本当に削除する（取り消せません）</button>
+      </section>
     </div>
   </div>
 
@@ -768,6 +807,8 @@
         },
         currentCard: null,
         showcaseCards: [],
+        showcaseSettings: { rows: 2, max: 60, speed: 1, cutin: true },
+        showcaseSettingsSig: '',
         knownCardIds: new Set(),
         lastServerUpdatedAt: 0,
         isInitialLoad: true
@@ -2370,6 +2411,23 @@
         });
       }
 
+      // 総管理画面の展示設定をサーバーから取り直す (変わっていたら true)
+      async function refreshShowcaseSettings() {
+        try {
+          const res = await fetch('/api/status');
+          const data = await res.json();
+          if (data && data.showcase) {
+            const sig = JSON.stringify(data.showcase);
+            if (sig !== state.showcaseSettingsSig) {
+              state.showcaseSettingsSig = sig;
+              state.showcaseSettings = { rows: 2, max: 60, speed: 1, cutin: true, ...data.showcase };
+              return true;
+            }
+          }
+        } catch (_) { /* 読めなければ現状維持 */ }
+        return false;
+      }
+
       async function fetchAndSyncShowcaseCards(isInitial) {
         let fetchedCards = null;
 
@@ -2387,6 +2445,7 @@
           }
         }
 
+        const scChanged = await refreshShowcaseSettings();
         if (!fetchedCards) {
           if (isInitial && state.showcaseCards.length === 0) {
             fetchedCards = getBuiltinSamples();
@@ -2416,10 +2475,12 @@
         state.knownCardSigs = new Map(fetchedCards.map((c) => [c.id, sigOf(c)]));
 
         if (brandNewCards.length > 0) {
-          // 最新カード到着の特別演出を実行
-          await triggerNewArrivalCutIn(brandNewCards[0]);
+          // 最新カード到着の特別演出を実行 (管理画面でオフにできる)
+          if (state.showcaseSettings.cutin !== false) {
+            await triggerNewArrivalCutIn(brandNewCards[0]);
+          }
           await renderShowcaseTrack();
-        } else if (hasCountChanged || hasImageChanged) {
+        } else if (hasCountChanged || hasImageChanged || scChanged) {
           await renderShowcaseTrack();
         }
       }
@@ -2428,7 +2489,9 @@
         if (state.knownCardIds.has(card.id)) return;
         state.knownCardIds.add(card.id);
         state.showcaseCards = [card, ...state.showcaseCards].slice(0, 60);
-        await triggerNewArrivalCutIn(card);
+        if (state.showcaseSettings.cutin !== false) {
+          await triggerNewArrivalCutIn(card);
+        }
         await renderShowcaseTrack();
       }
 
@@ -2493,7 +2556,7 @@
 
         if (!trackTop || !trackBottom) return;
         // 展示に出すのは最新の60件まで
-        const cards = state.showcaseCards.slice(-60);
+        const cards = state.showcaseCards.slice(-(Number(state.showcaseSettings && state.showcaseSettings.max) || 60));
         if (countEl) countEl.textContent = String(cards.length);
 
         if (cards.length === 0) {
@@ -2509,10 +2572,13 @@
         emptyEl.classList.remove('flex');
         viewportEl.classList.remove('hidden');
 
-        // 上の列・下の列へ交互に振り分ける
-        const topCards = cards.filter((_, i) => i % 2 === 0);
-        const bottomCards = cards.filter((_, i) => i % 2 === 1);
-        const SPEED_PX_PER_SEC = 33.5; // 1列時代と同じ流速にそろえる
+        // 上の列・下の列へ交互に振り分ける (1列設定のときは全部上の列)
+        const rowsSetting = state.showcaseSettings && state.showcaseSettings.rows === 1 ? 1 : 2;
+        const topCards = rowsSetting === 1 ? cards : cards.filter((_, i) => i % 2 === 0);
+        const bottomCards = rowsSetting === 1 ? [] : cards.filter((_, i) => i % 2 === 1);
+        const laneBottomWrap = document.getElementById('showcase-lane-bottom');
+        if (laneBottomWrap) laneBottomWrap.classList.toggle('hidden', bottomCards.length === 0);
+        const SPEED_PX_PER_SEC = 33.5 * (Number(state.showcaseSettings && state.showcaseSettings.speed) || 1); // 管理画面の速さ設定を反映
 
         async function buildLane(track, laneCards, targetCount) {
           track.style.visibility = 'hidden';
@@ -2931,75 +2997,203 @@
       }
 
       (function bindSettings() {
-        const openBtn = document.getElementById('btn-open-settings');
-        const modal = document.getElementById('settings-modal');
-        // 設定はパスワード (6年4組) を入力したスタッフだけが開ける。
-        // 半角/全角・ローマ字・ひらがな・カタカナのゆらぎは正規化して吸収する
-        const SETTINGS_PASSWORD = '6年4組';
-        function normalizeSettingsPassword(raw) {
-          let s = String(raw || '').trim();
-          s = s.replace(/[\s　]+/g, '');
-          s = s.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
-          s = s.replace(/[Ａ-Ｚａ-ｚ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0));
-          s = s.toLowerCase();
-          s = s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
-          const pairs = [
-            ['rokunen', '6年'], ['yonkumi', '4組'], ['roku', '6'], ['yon', '4'], ['nen', '年'], ['kumi', '組'],
-            ['ろくねん', '6年'], ['よんくみ', '4組'], ['ろく', '6'], ['よん', '4'], ['ねん', '年'], ['くみ', '組']
-          ];
-          for (const [from, to] of pairs) s = s.split(from).join(to);
-          return s;
-        }
-        const pwModal = document.getElementById('password-modal');
-        const pwInput = document.getElementById('password-input');
-        const pwError = document.getElementById('password-error');
-        const openSettings = () => {
-          if (modal) modal.classList.remove('hidden');
+        // ============ 総管理画面 (左上ロゴを3回クリックで開く) ============
+        const consoleEl = document.getElementById('admin-console');
+        function openAdminConsole() {
+          if (!consoleEl) return;
+          consoleEl.classList.remove('hidden');
+          playSound('success');
           updateAdminModeUI();
+          if (typeof updateNotifyUI === 'function') updateNotifyUI();
           loadApiSettings();
-        };
-        const closePasswordPrompt = () => {
-          if (pwModal) pwModal.classList.add('hidden');
-          if (pwInput) pwInput.value = '';
-          if (pwError) pwError.classList.add('hidden');
-        };
-        const tryPassword = () => {
-          if (!pwInput) { openSettings(); return; }
-          if (normalizeSettingsPassword(pwInput.value) === SETTINGS_PASSWORD) {
-            playSound('success');
-            closePasswordPrompt();
-            openSettings();
-          } else {
-            playSound('error');
-            if (pwError) pwError.classList.remove('hidden');
-            const panel = pwModal ? pwModal.querySelector('.password-panel') : null;
-            if (panel) {
-              panel.classList.remove('shake-x');
-              void panel.offsetWidth;
-              panel.classList.add('shake-x');
+          refreshAdminStatus();
+          loadConsoleCards();
+        }
+        function closeAdminConsole() {
+          if (consoleEl) consoleEl.classList.add('hidden');
+        }
+        const consoleCloseBtn = document.getElementById('btn-admin-console-close');
+        if (consoleCloseBtn) consoleCloseBtn.addEventListener('click', closeAdminConsole);
+        const consoleRefreshBtn = document.getElementById('btn-console-refresh');
+        if (consoleRefreshBtn) consoleRefreshBtn.addEventListener('click', () => { refreshAdminStatus(); loadApiSettings(); });
+        // ロゴを素早く3回クリックで総管理画面を開く (ブース側・展示側どちらのロゴでも)
+        function attachLogoTripleClick(el) {
+          if (!el) return;
+          let clicks = [];
+          el.addEventListener('click', () => {
+            const now = Date.now();
+            clicks = clicks.filter((t) => now - t < 900);
+            clicks.push(now);
+            if (clicks.length >= 3) {
+              clicks = [];
+              openAdminConsole();
             }
-            pwInput.select();
+          });
+        }
+        attachLogoTripleClick(document.getElementById('booth-logo'));
+        attachLogoTripleClick(document.getElementById('showcase-logo'));
+
+        // ============ カード管理 (一覧・フィルター・1枚削除・リセット) ============
+        let consoleCards = [];
+        let consoleFilter = 'all';
+        async function loadConsoleCards() {
+          const grid = document.getElementById('console-card-grid');
+          if (!grid) return;
+          try {
+            const res = await fetch('/api/cards');
+            const data = await res.json();
+            consoleCards = Array.isArray(data.cards) ? data.cards : [];
+          } catch (_) {
+            consoleCards = [];
           }
-        };
-        if (openBtn && modal) openBtn.addEventListener('click', () => {
-          playSound('pop');
-          if (pwModal && pwInput) {
-            pwInput.value = '';
-            if (pwError) pwError.classList.add('hidden');
-            pwModal.classList.remove('hidden');
-            setTimeout(() => pwInput.focus(), 50);
-          } else {
-            openSettings();
+          renderConsoleCards();
+        }
+        function renderConsoleCards() {
+          const grid = document.getElementById('console-card-grid');
+          const emptyEl = document.getElementById('console-card-empty');
+          const countsEl = document.getElementById('console-card-counts');
+          if (!grid) return;
+          const total = consoleCards.length;
+          const samples = consoleCards.filter((c) => c.sample).length;
+          if (countsEl) countsEl.textContent = `全 ${total} 枚（お客さんのカード ${total - samples} 枚 / サンプル ${samples} 枚）— 展示に出るのは新しい順に最大 ${state.showcaseSettings ? state.showcaseSettings.max : 60} 枚です`;
+          document.querySelectorAll('.console-filter').forEach((b) => {
+            const active = b.dataset.cardFilter === consoleFilter;
+            b.className = `console-filter px-3 py-1.5 rounded-lg text-xs font-bold border transition active:scale-95 ${active ? 'bg-cyan-600 text-white border-cyan-400' : 'bg-slate-800 text-slate-300 border-slate-600 hover:bg-slate-700'}`;
+          });
+          const list = consoleCards.filter((c) => consoleFilter === 'all' ? true : consoleFilter === 'sample' ? c.sample : !c.sample);
+          if (emptyEl) emptyEl.classList.toggle('hidden', list.length > 0);
+          grid.innerHTML = '';
+          for (const card of list) {
+            const cell = document.createElement('div');
+            cell.className = 'rounded-xl border border-slate-700 bg-slate-950/60 p-2 flex flex-col gap-1.5';
+            const img = document.createElement('img');
+            img.src = card.imageDataUrl || '';
+            img.alt = card.name || '';
+            img.className = 'w-full rounded-lg border border-white/10 object-cover';
+            img.style.aspectRatio = '750 / 1050';
+            const meta = document.createElement('div');
+            meta.className = 'min-w-0';
+            meta.innerHTML = `<div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-display font-black bg-slate-800 text-white border border-white/20">NO.${String(card.cardNumber || '001').padStart(3, '0')}</span>${card.sample ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-400 text-slate-950">サンプル</span>' : ''}<span class="text-[10px] font-black" style="color:${(RARITY_CONFIG[Math.min(5, Math.max(1, Number(card.rarity) || 3))] || {}).primary || '#fff'}">${'★'.repeat(Math.min(5, Math.max(1, Number(card.rarity) || 3)))}</span></div><div class="text-xs font-bold text-white truncate mt-1">${escapeHtml(card.name || '')}</div>`;
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.textContent = '🗑 このカードを削除';
+            del.className = 'w-full py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95';
+            let armed = false;
+            let armTimer = null;
+            del.addEventListener('click', async () => {
+              if (!armed) {
+                armed = true;
+                del.textContent = '本当に削除する？';
+                del.className = 'w-full py-1.5 rounded-lg text-[11px] font-bold bg-red-600 text-white transition active:scale-95';
+                armTimer = setTimeout(() => { armed = false; del.textContent = '🗑 このカードを削除'; del.className = 'w-full py-1.5 rounded-lg text-[11px] font-bold bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95'; }, 3000);
+                return;
+              }
+              clearTimeout(armTimer);
+              del.disabled = true;
+              del.textContent = '削除中…';
+              try {
+                const res = await fetch('/api/cards/remove', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ id: card.id })
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                playSound('pop');
+                showToast(`「${card.name}」を削除しました`, 'success');
+                await loadConsoleCards();
+                refreshAdminStatus();
+              } catch (err) {
+                showToast(`削除に失敗しました: ${err.message}`, 'error');
+                del.disabled = false;
+                del.textContent = '🗑 このカードを削除';
+              }
+            });
+            cell.append(img, meta, del);
+            grid.append(cell);
+          }
+        }
+        document.querySelectorAll('.console-filter').forEach((b) => {
+          b.addEventListener('click', () => { consoleFilter = b.dataset.cardFilter; playSound('pop'); renderConsoleCards(); });
+        });
+        const cardsRefreshBtn = document.getElementById('btn-console-cards-refresh');
+        if (cardsRefreshBtn) cardsRefreshBtn.addEventListener('click', () => { playSound('pop'); loadConsoleCards(); });
+
+        // 展示リセット (2段階確認)
+        let pendingReset = null;
+        const resetSamplesBtn = document.getElementById('btn-console-reset-samples');
+        const resetEmptyBtn = document.getElementById('btn-console-reset-empty');
+        const resetConfirmBtn = document.getElementById('btn-console-reset-confirm');
+        function armReset(withSamples) {
+          pendingReset = withSamples;
+          if (resetSamplesBtn) resetSamplesBtn.classList.add('hidden');
+          if (resetEmptyBtn) resetEmptyBtn.classList.add('hidden');
+          if (resetConfirmBtn) {
+            resetConfirmBtn.classList.remove('hidden');
+            resetConfirmBtn.textContent = withSamples ? '本当にサンプル3枚に戻す' : '本当にカードを全て消す';
+          }
+          setTimeout(() => { if (pendingReset !== null) disarmReset(); }, 4000);
+        }
+        function disarmReset() {
+          pendingReset = null;
+          if (resetSamplesBtn) resetSamplesBtn.classList.remove('hidden');
+          if (resetEmptyBtn) resetEmptyBtn.classList.remove('hidden');
+          if (resetConfirmBtn) resetConfirmBtn.classList.add('hidden');
+        }
+        if (resetSamplesBtn) resetSamplesBtn.addEventListener('click', () => armReset(true));
+        if (resetEmptyBtn) resetEmptyBtn.addEventListener('click', () => armReset(false));
+        if (resetConfirmBtn) resetConfirmBtn.addEventListener('click', async () => {
+          const withSamples = pendingReset;
+          disarmReset();
+          try {
+            const res = await fetch('/api/cards/reset', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ withSamples })
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            playSound('success');
+            showToast(withSamples ? '展示をサンプル3枚にリセットしました' : 'カードを全て消しました', 'success');
+            await loadConsoleCards();
+            refreshAdminStatus();
+          } catch (err) {
+            showToast(`リセットに失敗しました: ${err.message}`, 'error');
           }
         });
-        const pwOk = document.getElementById('btn-password-ok');
-        const pwCancel = document.getElementById('btn-password-cancel');
-        if (pwOk) pwOk.addEventListener('click', tryPassword);
-        if (pwCancel) pwCancel.addEventListener('click', closePasswordPrompt);
-        if (pwInput) pwInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryPassword(); });
-        if (pwModal) pwModal.addEventListener('click', (e) => { if (e.target === pwModal) closePasswordPrompt(); });
-        const closeBtn = document.getElementById('btn-settings-close');
-        if (closeBtn && modal) closeBtn.addEventListener('click', () => modal.classList.add('hidden'));
+
+        // ============ 展示設定のドラフト (保存ボタンでAPI設定と一緒に送る) ============
+        let showcaseDraft = { rows: 2, max: 60, speed: 1, cutin: true };
+        function renderShowcaseSettings() {
+          const segOn = 'bg-cyan-600 text-white border-cyan-400';
+          const segOff = 'bg-slate-800 text-slate-300 border-slate-600 hover:bg-slate-700';
+          const r1 = document.getElementById('sc-rows-1');
+          const r2 = document.getElementById('sc-rows-2');
+          if (r1) r1.className = `px-4 py-2 rounded-lg text-xs font-bold border transition active:scale-95 ${showcaseDraft.rows === 1 ? segOn : segOff}`;
+          if (r2) r2.className = `px-4 py-2 rounded-lg text-xs font-bold border transition active:scale-95 ${showcaseDraft.rows === 2 ? segOn : segOff}`;
+          const maxInput = document.getElementById('sc-max');
+          if (maxInput && document.activeElement !== maxInput) maxInput.value = String(showcaseDraft.max);
+          document.querySelectorAll('.sc-speed').forEach((b) => {
+            const active = Number(b.dataset.scSpeed) === Number(showcaseDraft.speed);
+            b.className = `sc-speed px-3 py-2 rounded-lg text-xs font-bold border transition active:scale-95 ${active ? segOn : segOff}`;
+          });
+          const cutinBtn = document.getElementById('btn-scutin-toggle');
+          if (cutinBtn) {
+            cutinBtn.textContent = showcaseDraft.cutin ? 'オン' : 'オフ';
+            cutinBtn.className = `px-4 py-2 rounded-lg text-xs font-bold border transition active:scale-95 ${showcaseDraft.cutin ? segOn : segOff}`;
+          }
+        }
+        const scR1 = document.getElementById('sc-rows-1');
+        const scR2 = document.getElementById('sc-rows-2');
+        if (scR1) scR1.addEventListener('click', () => { showcaseDraft.rows = 1; playSound('pop'); renderShowcaseSettings(); });
+        if (scR2) scR2.addEventListener('click', () => { showcaseDraft.rows = 2; playSound('pop'); renderShowcaseSettings(); });
+        const scMaxInput = document.getElementById('sc-max');
+        if (scMaxInput) scMaxInput.addEventListener('change', () => { showcaseDraft.max = Math.min(60, Math.max(6, Math.round(Number(scMaxInput.value) || 60))); scMaxInput.value = String(showcaseDraft.max); });
+        document.querySelectorAll('.sc-speed').forEach((b) => {
+          b.addEventListener('click', () => { showcaseDraft.speed = Number(b.dataset.scSpeed); playSound('pop'); renderShowcaseSettings(); });
+        });
+        const scCutinBtn = document.getElementById('btn-scutin-toggle');
+        if (scCutinBtn) scCutinBtn.addEventListener('click', () => { showcaseDraft.cutin = !showcaseDraft.cutin; playSound('pop'); renderShowcaseSettings(); });
+        renderShowcaseSettings();
+
         const toggle = document.getElementById('btn-admin-mode-toggle');
         if (toggle) toggle.addEventListener('click', () => {
           state.adminMode = !state.adminMode;
@@ -3148,6 +3342,10 @@
               apiDraft.enabled = { ...apiDraft.enabled, ...(data.imageEnabled || {}) };
               const sec = document.getElementById('api-stagger-sec');
               if (sec) sec.value = String(Math.round((Number(data.raceStaggerMs) || 120000) / 1000));
+              if (data.showcase) {
+                showcaseDraft = { ...showcaseDraft, ...data.showcase };
+                renderShowcaseSettings();
+              }
             }
           } catch (_) { /* 読めない場合は既定のまま表示 */ }
           renderApiOrderList();
@@ -3162,15 +3360,15 @@
               const res = await fetch('/api/admin/settings', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ imageOrder: apiDraft.order, imageEnabled: apiDraft.enabled, raceStaggerMs: sec * 1000 })
+                body: JSON.stringify({ imageOrder: apiDraft.order, imageEnabled: apiDraft.enabled, raceStaggerMs: sec * 1000, showcase: { ...showcaseDraft } })
               });
               const data = await res.json().catch(() => null);
               if (!res.ok || !data || !data.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
               playSound('success');
-              showToast('API設定を保存しました', 'success');
+              showToast('サーバー設定を保存しました（全端末に反映されます）', 'success');
             } catch (err) {
               playSound('error');
-              showToast(`API設定の保存に失敗しました: ${err.message}`, 'error');
+              showToast(`サーバー設定の保存に失敗しました: ${err.message}`, 'error');
             } finally {
               apiSaveBtn.disabled = false;
             }
@@ -3205,6 +3403,7 @@
         }
       })();
 
+
       // ===================================================================
       // 13. 管理画面モーダル用ロジック (開く導線は廃止済み。サーバー側 /api/admin/* は存続)
       // ===================================================================
@@ -3214,8 +3413,8 @@
       }
 
       async function refreshAdminStatus() {
-        const box = document.getElementById('admin-status');
-        const logBox = document.getElementById('admin-log');
+        const box = document.getElementById('console-status');
+        const logBox = document.getElementById('console-log');
         if (!box) return;
         if (!state.serverAvailable) {
           box.innerHTML = adminRow('サーバー', false, '未接続（ファイル単体で開いているか、サーバーが落ちています）');
@@ -3239,50 +3438,6 @@
           box.innerHTML = adminRow('サーバー', false, `状態取得に失敗: ${err.message}`);
         }
       }
-
-      async function runAdminTest(target) {
-        const out = document.getElementById('admin-test-result');
-        if (!out) return;
-        out.classList.remove('hidden');
-        out.textContent = 'テスト中…（本物のAPIに接続します）';
-        try {
-          const res = await fetch('/api/admin/test', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ target })
-          });
-          if (!res.ok) throw new Error(`status ${res.status}`);
-          const d = await res.json();
-          out.textContent = JSON.stringify(d.results, null, 2);
-        } catch (err) {
-          out.textContent = `テスト失敗: ${err.message}`;
-        }
-        refreshAdminStatus();
-      }
-
-      function openAdminModal() {
-        const modal = document.getElementById('admin-modal');
-        if (!modal) return;
-        modal.classList.remove('hidden');
-        refreshAdminStatus();
-      }
-
-      (function bindAdmin() {
-        // 左上ロゴの3回タップで管理画面を開く機能は廃止 (2026-11-13 ユーザー指定)。
-        // 来場者が誤って開かないよう、画面操作からは管理画面を開けない。
-        const close = document.getElementById('btn-admin-close');
-        if (close) close.addEventListener('click', () => document.getElementById('admin-modal').classList.add('hidden'));
-        const bind = (id, target) => {
-          const b = document.getElementById(id);
-          if (b) b.addEventListener('click', () => runAdminTest(target));
-        };
-        bind('btn-admin-test-gemini', 'gemini');
-        bind('btn-admin-test-cloudflare', 'cloudflare');
-        bind('btn-admin-test-filebase', 'filebase');
-        bind('btn-admin-test-all', 'all');
-        const refresh = document.getElementById('btn-admin-refresh');
-        if (refresh) refresh.addEventListener('click', refreshAdminStatus);
-      })();
 
       window.addEventListener('DOMContentLoaded', bootstrap);
     })();
