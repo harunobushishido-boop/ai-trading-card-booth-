@@ -647,10 +647,20 @@
         <h2 class="font-display font-black text-lg md:text-xl text-white tracking-wider">🛠 総管理画面</h2>
         <button id="btn-admin-console-close" type="button" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-sm font-bold border border-slate-600 transition active:scale-95">✕ 閉じる</button>
       </div>
-      <p class="text-[11px] text-slate-400 mb-5">この画面の設定（API・展示・カード管理）はサーバーに保存され、<strong class="text-slate-200">全ての端末に反映</strong>されます。「この端末の設定」だけは、この端末だけに効きます。サーバー再起動でAPI・展示設定は初期値に戻ります。</p>
+      <p class="text-[11px] text-slate-400 mb-4">この画面の設定（API・展示・カード管理）はサーバーに保存され、<strong class="text-slate-200">全ての端末に反映</strong>されます。「この端末の設定」だけは、この端末だけに効きます。サーバー再起動でAPI・展示設定は初期値に戻ります。</p>
+
+      <!-- タブ -->
+      <div class="flex gap-1.5 mb-4 flex-wrap sticky top-0 bg-slate-950 py-2 z-10" id="console-tabs">
+        <button type="button" data-ctab="status" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">📡 状態</button>
+        <button type="button" data-ctab="cards" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🃏 カード</button>
+        <button type="button" data-ctab="api" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🎨 画像API</button>
+        <button type="button" data-ctab="showcase" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🍣 展示</button>
+        <button type="button" data-ctab="device" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">💻 この端末</button>
+        <button type="button" data-ctab="danger" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">⚠️ 削除</button>
+      </div>
 
       <!-- 状態 -->
-      <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+      <section data-cpanel="status" class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
         <div class="flex items-center justify-between mb-2">
           <h3 class="font-display font-black text-sm text-cyan-200 tracking-wider">📡 接続・状態</h3>
           <button id="btn-console-refresh" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-600 transition active:scale-95">状態を更新</button>
@@ -664,10 +674,18 @@
         <div id="console-stats" class="text-xs text-slate-200">読み込み中…</div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💻 接続中の端末（メモリ・CPU状況）</h4>
         <div id="console-devices" class="space-y-2 text-xs text-slate-200">読み込み中…</div>
+        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">⚡ クイック操作</h4>
+        <div class="flex gap-2 flex-wrap">
+          <button id="btn-e2e-test" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95" style="min-width:10rem">🧪 テストカードを作ってみる</button>
+          <button id="btn-force-reload" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95" style="min-width:10rem">🔄 全端末を開き直す</button>
+          <button id="btn-force-reload-confirm" type="button" class="hidden flex-1 py-2.5 rounded-xl font-bold text-xs bg-amber-600 hover:bg-amber-500 text-white shadow-md transition active:scale-95" style="min-width:10rem">本当に開き直す</button>
+        </div>
+        <p id="e2e-test-result" class="hidden mt-2 text-[11px] text-slate-300"></p>
+        <p class="text-[10px] text-slate-500 mt-1.5">テストカードは展示には登録されません。「全端末を開き直す」は、ブースと展示の全端末に再読み込みを指示します（この管理タブは開き直しません）。</p>
       </section>
 
       <!-- カード管理 -->
-      <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+      <section data-cpanel="cards" class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
         <div class="flex items-center justify-between mb-1">
           <h3 class="font-display font-black text-sm text-amber-200 tracking-wider">🃏 カード管理（回転寿司から削除）</h3>
           <button id="btn-console-cards-refresh" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-600 transition active:scale-95">一覧を更新</button>
@@ -683,7 +701,7 @@
       </section>
 
       <!-- 画像生成API -->
-      <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+      <section data-cpanel="api" class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
         <h3 class="font-display font-black text-sm text-fuchsia-300 tracking-wider mb-1">🎨 画像生成API</h3>
         <p class="text-[11px] text-slate-400 mb-3">画像生成APIの優先順位（▲▼で並び替え）と、使うAPIのオン/オフ、予備を始めるまでの秒数を変更できます。</p>
         <div id="api-order-list" class="space-y-2 mb-3"></div>
@@ -691,13 +709,15 @@
           <span class="text-[11px] text-slate-300">予備のAPIを並列で始めるまでの秒数</span>
           <input id="api-stagger-sec" type="number" min="0" max="600" step="5" value="120" class="w-20 rounded-lg border border-slate-600 bg-slate-950 px-2 py-1.5 text-white text-sm font-bold">
         </label>
-        <p class="text-[10px] text-slate-500">0にすると予備は始めません（失敗したときだけ切り替わります）。</p>
+        <p class="text-[10px] text-slate-500 mb-3">0にすると予備は始めません（失敗したときだけ切り替わります）。</p>
+        <button id="btn-api-settings-save" type="button" class="w-full py-3 rounded-xl font-bold text-sm bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white shadow-md transition active:scale-95 disabled:opacity-40">API設定を保存する</button>
+        <p class="text-[10px] text-slate-500 mt-1.5">画像生成APIの設定はこのボタンで保存します。展示の設定は変えた瞬間に自動で反映されます。</p>
       </section>
 
       <!-- 展示設定 -->
-      <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+      <section data-cpanel="showcase" class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
         <h3 class="font-display font-black text-sm text-emerald-300 tracking-wider mb-1">🍣 展示（回転寿司）の設定</h3>
-        <p class="text-[11px] text-slate-400 mb-3">展示モニターの流れ方を変えます。保存すると全ての展示モニターに数秒で反映されます。</p>
+        <p class="text-[11px] text-slate-400 mb-3">展示モニターの流れ方を変えます。変えた瞬間に全ての展示モニターへ反映されます。</p>
         <div class="space-y-3">
           <div class="flex items-center justify-between gap-3">
             <span class="text-xs font-bold text-slate-200">列の数</span>
@@ -726,14 +746,19 @@
             <span class="text-xs font-bold text-slate-200">新着カードの「NEW LEGEND ARRIVED!」演出</span>
             <button type="button" id="btn-scutin-toggle" class="px-4 py-2 rounded-lg text-xs font-bold border transition active:scale-95">オン</button>
           </div>
+          <div class="flex items-center justify-between gap-3">
+            <span class="text-xs font-bold text-slate-200">流れを一時停止</span>
+            <button type="button" id="btn-spause-toggle" class="px-4 py-2 rounded-lg text-xs font-bold border transition active:scale-95">流れている</button>
+          </div>
+        </div>
+        <div class="mt-4">
+          <p class="text-xs font-bold text-slate-200 mb-1.5">展示モニターのプレビュー（実際の表示）</p>
+          <iframe id="showcase-preview" data-src="/?mode=kaiten&embed=1" class="w-full rounded-xl border border-slate-700 bg-slate-950" style="height:340px; pointer-events:none;" title="展示プレビュー"></iframe>
         </div>
       </section>
 
-      <button id="btn-api-settings-save" type="button" class="w-full py-3 rounded-xl font-bold text-sm bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white shadow-md transition active:scale-95 disabled:opacity-40">API設定を保存する</button>
-      <p class="text-[10px] text-slate-500 mt-1.5 mb-4">画像生成APIの設定だけ、このボタンで保存します。展示の設定は変えた瞬間に自動で全端末へ反映されます。</p>
-
       <!-- この端末の設定 -->
-      <section class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+      <section data-cpanel="device" class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
         <h3 class="font-display font-black text-sm text-slate-200 tracking-wider mb-3">💻 この端末の設定</h3>
         <p class="text-xs font-bold text-cyan-200 mb-1.5">この端末の名前</p>
         <p class="text-[11px] text-slate-400 mb-2">「接続中の端末」の一覧で見分けるための名前です（例：ブース1、展示モニター）。</p>
@@ -755,7 +780,7 @@
       </section>
 
       <!-- 危険ゾーン -->
-      <section class="bg-slate-900 border border-red-500/40 rounded-2xl p-4">
+      <section data-cpanel="danger" class="bg-slate-900 border border-red-500/40 rounded-2xl p-4">
         <h3 class="font-display font-black text-sm text-red-300 tracking-wider mb-3">⚠️ データの削除</h3>
         <p class="text-xs font-bold text-slate-200 mb-1.5">展示のリセット</p>
         <p class="text-[11px] text-slate-400 mb-2">全端末の展示をリセットします。Filebaseのデータも一緒に消えます。</p>
@@ -799,6 +824,7 @@
       const urlParams = new URLSearchParams(window.location.search);
       const isShowcaseMode = urlParams.get('mode') === 'kaiten';
       const isAdminMode = urlParams.get('mode') === 'admin';
+      const isEmbed = urlParams.get('embed') === '1';
 
       // 複数タブ／ウィンドウ間の即時同期用 BroadcastChannel
       const syncChannel = ('BroadcastChannel' in window)
@@ -819,9 +845,10 @@
         },
         currentCard: null,
         showcaseCards: [],
-        showcaseSettings: { rows: 2, max: 60, speed: 20, cutin: true },
+        showcaseSettings: { rows: 2, max: 60, speed: 20, cutin: true, paused: false },
         showcaseSettingsSig: '',
         sessionClientVersion: '',
+        sessionForceReloadAt: -1,
         knownCardIds: new Set(),
         lastServerUpdatedAt: 0,
         isInitialLoad: true
@@ -2446,8 +2473,23 @@
         return `${n}（${tier} ×${multText}）`;
       }
 
+      // 管理画面から「全端末を開き直す」が押されたら、この端末も開き直す (管理タブ自身は除く)
+      function checkForceReload(data) {
+        if (isAdminMode) return;
+        if (!data || typeof data.forceReloadAt !== 'number') return;
+        if (state.sessionForceReloadAt < 0) {
+          state.sessionForceReloadAt = data.forceReloadAt; // 最初の値は基準として記録するだけ
+        } else if (data.forceReloadAt > state.sessionForceReloadAt) {
+          if (sessionStorage.getItem('booth-force-reloaded-for') !== String(data.forceReloadAt)) {
+            sessionStorage.setItem('booth-force-reloaded-for', String(data.forceReloadAt));
+            location.reload();
+          }
+        }
+      }
+
       // 新しい版 (デプロイ) が出ていたら、開きっぱなしの端末も自動で開き直す
       function checkClientVersion(data) {
+        checkForceReload(data);
         if (!data || !data.clientVersion || data.clientVersion === 'unknown') return;
         if (!state.sessionClientVersion) {
           state.sessionClientVersion = data.clientVersion;
@@ -2468,7 +2510,7 @@
             const sig = JSON.stringify(data.showcase);
             if (sig !== state.showcaseSettingsSig) {
               state.showcaseSettingsSig = sig;
-              state.showcaseSettings = { rows: 2, max: 60, speed: 20, cutin: true, ...data.showcase };
+              state.showcaseSettings = { rows: 2, max: 60, speed: 20, cutin: true, paused: false, ...data.showcase };
               return true;
             }
           }
@@ -2762,6 +2804,9 @@
           track.style.animation = '';
           track.style.visibility = '';
         }
+        const scPaused = Boolean(state.showcaseSettings && state.showcaseSettings.paused);
+        trackTop.classList.toggle('paused', scPaused);
+        trackBottom.classList.toggle('paused', scPaused);
 
         // 初回だけ、カードの列が右側から流れ込んでくる入場演出を付ける
         if (!state.showcaseIntroPlayed) {
@@ -2832,8 +2877,10 @@
           });
         } catch (_) { /* 接続できないときは何もしない */ }
       }
-      pingDeviceStatus();
-      setInterval(pingDeviceStatus, 1000);
+      if (!isEmbed) {
+        pingDeviceStatus();
+        setInterval(pingDeviceStatus, 1000);
+      }
 
       async function bootstrap() {
         await checkServerStatus();
@@ -3146,6 +3193,78 @@
         attachLogoTripleClick(document.getElementById('booth-logo'));
         attachLogoTripleClick(document.getElementById('showcase-logo'));
 
+        // ============ タブ切り替え ============
+        function switchConsoleTab(name) {
+          document.querySelectorAll('[data-cpanel]').forEach((p) => p.classList.toggle('hidden', p.dataset.cpanel !== name));
+          document.querySelectorAll('.console-tab').forEach((b) => {
+            const on = b.dataset.ctab === name;
+            b.className = `console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95 ${on ? 'bg-cyan-600 text-white border-cyan-400' : 'bg-slate-800 text-slate-300 border-slate-600 hover:bg-slate-700'}`;
+          });
+          if (name === 'showcase') {
+            const frame = document.getElementById('showcase-preview');
+            if (frame && !frame.getAttribute('src')) frame.setAttribute('src', frame.dataset.src);
+          }
+        }
+        document.querySelectorAll('.console-tab').forEach((b) => b.addEventListener('click', () => { playSound('pop'); switchConsoleTab(b.dataset.ctab); }));
+        switchConsoleTab('status');
+
+        // ============ クイック操作 (テスト生成・全端末リロード) ============
+        const e2eBtn = document.getElementById('btn-e2e-test');
+        const e2eOut = document.getElementById('e2e-test-result');
+        if (e2eBtn && e2eOut) {
+          e2eBtn.addEventListener('click', async () => {
+            e2eBtn.disabled = true;
+            e2eOut.classList.remove('hidden');
+            e2eOut.textContent = 'テスト生成中…（本物のAPIで1枚作ります。展示には登録されません）';
+            const started = Date.now();
+            try {
+              const res = await fetch('/api/generate-card', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ role: 'テストロボット', features: '大きなアンテナと丸い目', styleAndBg: '近未来の実験室' })
+              });
+              const data = await res.json().catch(() => ({}));
+              const secs = ((Date.now() - started) / 1000).toFixed(1);
+              if (res.ok && data.ok !== false && (data.imageDataUrl || data.config)) {
+                e2eOut.textContent = `✅ テスト生成できました（${secs}秒 / 画像: ${data.imageProvider || '不明'}）。本番の生成も動きます`;
+                playSound('success');
+              } else {
+                e2eOut.textContent = `❌ テスト生成に失敗（${data.errorCode || `HTTP ${res.status}`}：${data.error || '不明なエラー'} / ${secs}秒）`;
+                playSound('error');
+              }
+            } catch (err) {
+              e2eOut.textContent = `❌ サーバーに接続できませんでした: ${err.message}`;
+              playSound('error');
+            } finally {
+              e2eBtn.disabled = false;
+            }
+          });
+        }
+        const forceBtn = document.getElementById('btn-force-reload');
+        const forceConfirmBtn = document.getElementById('btn-force-reload-confirm');
+        if (forceBtn && forceConfirmBtn) {
+          let forceArmTimer = null;
+          forceBtn.addEventListener('click', () => {
+            forceBtn.classList.add('hidden');
+            forceConfirmBtn.classList.remove('hidden');
+            clearTimeout(forceArmTimer);
+            forceArmTimer = setTimeout(() => { forceConfirmBtn.classList.add('hidden'); forceBtn.classList.remove('hidden'); }, 4000);
+          });
+          forceConfirmBtn.addEventListener('click', async () => {
+            clearTimeout(forceArmTimer);
+            forceConfirmBtn.classList.add('hidden');
+            forceBtn.classList.remove('hidden');
+            try {
+              const res = await fetch('/api/admin/force-reload', { method: 'POST' });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              showToast('全端末に開き直しを指示しました', 'success');
+              playSound('success');
+            } catch (err) {
+              showToast(`指示に失敗しました: ${err.message}`, 'error');
+            }
+          });
+        }
+
         // ?mode=admin で開かれたタブでは、総管理画面を最初から開いておく
         if (isAdminMode) {
           const boothAppEl = document.getElementById('booth-app');
@@ -3283,7 +3402,7 @@
         });
 
         // ============ 展示設定 (変えた瞬間にサーバーへ送って全端末へ即反映) ============
-        let showcaseDraft = { rows: 2, max: 60, speed: 20, cutin: true };
+        let showcaseDraft = { rows: 2, max: 60, speed: 20, cutin: true, paused: false };
         let showcasePushTimer = null;
         async function pushShowcaseSettingsNow() {
           try {
@@ -3317,6 +3436,11 @@
             cutinBtn.textContent = showcaseDraft.cutin ? 'オン' : 'オフ';
             cutinBtn.className = `px-4 py-2 rounded-lg text-xs font-bold border transition active:scale-95 ${showcaseDraft.cutin ? segOn : segOff}`;
           }
+          const pauseBtn = document.getElementById('btn-spause-toggle');
+          if (pauseBtn) {
+            pauseBtn.textContent = showcaseDraft.paused ? '止まっている（再開する）' : '流れている（止める）';
+            pauseBtn.className = `px-4 py-2 rounded-lg text-xs font-bold border transition active:scale-95 ${showcaseDraft.paused ? 'bg-amber-600 text-white border-amber-400' : segOff}`;
+          }
         }
         const scR1 = document.getElementById('sc-rows-1');
         const scR2 = document.getElementById('sc-rows-2');
@@ -3331,6 +3455,8 @@
         }
         const scCutinBtn = document.getElementById('btn-scutin-toggle');
         if (scCutinBtn) scCutinBtn.addEventListener('click', () => { showcaseDraft.cutin = !showcaseDraft.cutin; playSound('pop'); renderShowcaseSettings(); pushShowcaseSettings(false); });
+        const scPauseBtn = document.getElementById('btn-spause-toggle');
+        if (scPauseBtn) scPauseBtn.addEventListener('click', () => { showcaseDraft.paused = !showcaseDraft.paused; playSound('pop'); renderShowcaseSettings(); pushShowcaseSettings(false); });
         renderShowcaseSettings();
 
         const deviceNameInput = document.getElementById('device-name-input');
@@ -3592,7 +3718,8 @@
                 ${cell('総生成数', st.total)}${cell('今日', st.today)}${cell('お客さん', st.customer)}${cell('サンプル', st.samples)}${cell('画像の再生成', st.regen)}
               </div>
               <p class="text-[11px] text-slate-400">レアリティ内訳： N ${rar.N || 0} ／ R ${rar.R || 0} ／ SR ${rar.SR || 0} ／ UR ${rar.UR || 0} ／ LR ${rar.LR || 0}（サーバー再起動でリセット）</p>
-              ${d.serverMemory ? `<p class="text-[11px] text-slate-400 mt-1">サーバー： メモリ RSS ${d.serverMemory.rssMB}MB ／ ヒープ ${d.serverMemory.heapMB}MB${typeof d.serverCpuPct === 'number' ? ` ・ CPU 約${d.serverCpuPct}%` : ''}</p>` : ''}`;
+              ${d.serverMemory ? `<p class="text-[11px] text-slate-400 mt-1">サーバー： メモリ RSS ${d.serverMemory.rssMB}MB ／ ヒープ ${d.serverMemory.heapMB}MB${typeof d.serverCpuPct === 'number' ? ` ・ CPU 約${d.serverCpuPct}%` : ''}</p>` : ''}
+              ${typeof d.uptimeSec === 'number' ? `<p class="text-[11px] text-slate-400 mt-1">サーバー稼働時間： ${Math.floor(d.uptimeSec / 3600)}時間${Math.floor((d.uptimeSec % 3600) / 60)}分（再起動するとカード一覧・設定・統計は初期化されます）</p>` : ''}`;
           }
           const devBox = document.getElementById('console-devices');
           if (devBox) {

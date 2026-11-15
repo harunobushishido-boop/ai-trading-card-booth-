@@ -75,7 +75,7 @@ const runtimeSettings = {
   imageEnabled: { cloudflare: true, pollinations: true, horde: true, gemini: true },
   raceStaggerMs: IMAGE_RACE_STAGGER_MS,
   // 展示 (回転寿司) の設定。総管理画面から変更し、全端末が /api/status 経由で受け取る
-  showcase: { rows: 2, max: 60, speed: 20, cutin: true },
+  showcase: { rows: 2, max: 60, speed: 20, cutin: true, paused: false },
 };
 function sanitizeShowcase(input, base) {
   const out = { ...base };
@@ -88,6 +88,7 @@ function sanitizeShowcase(input, base) {
       out.speed = Math.min(100, Math.max(1, Math.round(v)));
     }
     if (typeof input.cutin === 'boolean') out.cutin = input.cutin;
+    if (typeof input.paused === 'boolean') out.paused = input.paused;
   }
   return out;
 }
@@ -95,6 +96,7 @@ for (const k of IMAGE_PROVIDER_KEYS) {
   if (!runtimeSettings.imageOrder.includes(k)) runtimeSettings.imageOrder.push(k);
 }
 const RUNTIME_SETTINGS_FILE = '/tmp/booth-settings.json';
+let forceReloadAt = 0;
 // 配布中クライアントの版数。デプロイ (ファイル変更) で変わり、開きっぱなしの
 // 端末が /api/status 経由で検知して自動で開き直すために使う
 const CLIENT_VERSION = (() => {
@@ -126,10 +128,11 @@ try {
   if (saved.showcase) {
     runtimeSettings.showcase = sanitizeShowcase(saved.showcase, runtimeSettings.showcase);
   }
+  if (Number.isFinite(saved.forceReloadAt)) forceReloadAt = saved.forceReloadAt;
 } catch (_) { /* 保存済み設定がなければ初期値のまま */ }
 function saveRuntimeSettings() {
   try {
-    fs.writeFileSync(RUNTIME_SETTINGS_FILE, JSON.stringify(runtimeSettings));
+    fs.writeFileSync(RUNTIME_SETTINGS_FILE, JSON.stringify({ ...runtimeSettings, forceReloadAt }));
   } catch (err) {
     console.error('runtime settings save failed:', err.message);
   }
@@ -966,6 +969,7 @@ app.get('/api/status', (req, res) => {
     cardCount: cards.length,
     showcase: runtimeSettings.showcase,
     clientVersion: CLIENT_VERSION,
+    forceReloadAt,
   });
 });
 
@@ -1348,6 +1352,13 @@ function serverCpuPct() {
   return Math.min(100, Math.round((usedUs / elapsedUs) * 100 / cores));
 }
 
+app.post('/api/admin/force-reload', (req, res) => {
+  forceReloadAt = Date.now();
+  saveRuntimeSettings();
+  logAdmin('admin', `force-reload at=${new Date(forceReloadAt).toISOString()}`);
+  res.json({ ok: true, forceReloadAt });
+});
+
 app.get('/api/admin/status', (req, res) => {
   res.json({
     ok: true,
@@ -1369,6 +1380,7 @@ app.get('/api/admin/status', (req, res) => {
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
     cardCount: cards.length,
     cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl).length,
+    uptimeSec: Math.floor(process.uptime()),
     stats: boothStats,
     devices: listDevices(),
     serverMemory: {
