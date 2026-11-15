@@ -809,6 +809,7 @@
         showcaseCards: [],
         showcaseSettings: { rows: 2, max: 60, speed: 1, cutin: true },
         showcaseSettingsSig: '',
+        sessionClientVersion: '',
         knownCardIds: new Set(),
         lastServerUpdatedAt: 0,
         isInitialLoad: true
@@ -2371,6 +2372,12 @@
           fetchAndSyncShowcaseCards(false);
         }, 3000);
 
+        // 総管理画面の設定 (速さ・列の数など) は1秒ごとにチェックして即反映する
+        setInterval(async () => {
+          const changed = await refreshShowcaseSettings();
+          if (changed) await renderShowcaseTrack();
+        }, 1000);
+
         // 同一ブラウザ内タブからの即時受信
         if (syncChannel) {
           syncChannel.onmessage = (event) => {
@@ -2412,10 +2419,24 @@
       }
 
       // 総管理画面の展示設定をサーバーから取り直す (変わっていたら true)
+      // 新しい版 (デプロイ) が出ていたら、開きっぱなしの端末も自動で開き直す
+      function checkClientVersion(data) {
+        if (!data || !data.clientVersion || data.clientVersion === 'unknown') return;
+        if (!state.sessionClientVersion) {
+          state.sessionClientVersion = data.clientVersion;
+        } else if (state.sessionClientVersion !== data.clientVersion) {
+          if (sessionStorage.getItem('booth-reloaded-for') !== data.clientVersion) {
+            sessionStorage.setItem('booth-reloaded-for', data.clientVersion);
+            location.reload();
+          }
+        }
+      }
+
       async function refreshShowcaseSettings() {
         try {
           const res = await fetch('/api/status');
           const data = await res.json();
+          checkClientVersion(data);
           if (data && data.showcase) {
             const sig = JSON.stringify(data.showcase);
             if (sig !== state.showcaseSettingsSig) {
@@ -2745,6 +2766,16 @@
 
       async function bootstrap() {
         await checkServerStatus();
+
+        // 新しい版が出たら自動で開き直す (ブース側は5秒ごと、展示側は設定チェックと一緒)
+        if (!isShowcaseMode) {
+          setInterval(async () => {
+            try {
+              const res = await fetch('/api/status');
+              checkClientVersion(await res.json());
+            } catch (_) { /* 接続できないときは何もしない */ }
+          }, 5000);
+        }
 
         // モーダル共通イベント
         document.getElementById('btn-close-photo-modal').addEventListener('click', () => {

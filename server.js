@@ -91,6 +91,19 @@ for (const k of IMAGE_PROVIDER_KEYS) {
   if (!runtimeSettings.imageOrder.includes(k)) runtimeSettings.imageOrder.push(k);
 }
 const RUNTIME_SETTINGS_FILE = '/tmp/booth-settings.json';
+// 配布中クライアントの版数。デプロイ (ファイル変更) で変わり、開きっぱなしの
+// 端末が /api/status 経由で検知して自動で開き直すために使う
+const CLIENT_VERSION = (() => {
+  try {
+    const crypto = require('crypto');
+    const h = crypto.createHash('sha1');
+    h.update(fs.readFileSync(path.join(__dirname, 'public', 'index.html')));
+    h.update(fs.readFileSync(__filename));
+    return h.digest('hex').slice(0, 10);
+  } catch (_) {
+    return 'unknown';
+  }
+})();
 try {
   const saved = JSON.parse(fs.readFileSync(RUNTIME_SETTINGS_FILE, 'utf8'));
   if (Array.isArray(saved.imageOrder)) {
@@ -911,6 +924,7 @@ app.get('/api/status', (req, res) => {
     storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
     cardCount: cards.length,
     showcase: runtimeSettings.showcase,
+    clientVersion: CLIENT_VERSION,
   });
 });
 
