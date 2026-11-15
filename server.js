@@ -75,7 +75,7 @@ const runtimeSettings = {
   imageEnabled: { cloudflare: true, pollinations: true, horde: true, gemini: true },
   raceStaggerMs: IMAGE_RACE_STAGGER_MS,
   // 展示 (回転寿司) の設定。総管理画面から変更し、全端末が /api/status 経由で受け取る
-  showcase: { rows: 2, max: 60, speed: 20, cutin: true, paused: false },
+  showcase: { rows: 2, max: 60, speed: 20, cutin: true, paused: false, theme: 'neon' },
 };
 function sanitizeShowcase(input, base) {
   const out = { ...base };
@@ -89,6 +89,7 @@ function sanitizeShowcase(input, base) {
     }
     if (typeof input.cutin === 'boolean') out.cutin = input.cutin;
     if (typeof input.paused === 'boolean') out.paused = input.paused;
+    if (['neon', 'sunset', 'ocean', 'sakura'].includes(input.theme)) out.theme = input.theme;
   }
   return out;
 }
@@ -97,6 +98,7 @@ for (const k of IMAGE_PROVIDER_KEYS) {
 }
 const RUNTIME_SETTINGS_FILE = '/tmp/booth-settings.json';
 let forceReloadAt = 0;
+let announce = { text: '', at: 0 };
 // 配布中クライアントの版数。デプロイ (ファイル変更) で変わり、開きっぱなしの
 // 端末が /api/status 経由で検知して自動で開き直すために使う
 const CLIENT_VERSION = (() => {
@@ -129,10 +131,11 @@ try {
     runtimeSettings.showcase = sanitizeShowcase(saved.showcase, runtimeSettings.showcase);
   }
   if (Number.isFinite(saved.forceReloadAt)) forceReloadAt = saved.forceReloadAt;
+  if (saved.announce && typeof saved.announce.text === 'string' && Number.isFinite(saved.announce.at)) announce = { text: saved.announce.text.slice(0, 80), at: saved.announce.at };
 } catch (_) { /* 保存済み設定がなければ初期値のまま */ }
 function saveRuntimeSettings() {
   try {
-    fs.writeFileSync(RUNTIME_SETTINGS_FILE, JSON.stringify({ ...runtimeSettings, forceReloadAt }));
+    fs.writeFileSync(RUNTIME_SETTINGS_FILE, JSON.stringify({ ...runtimeSettings, forceReloadAt, announce }));
   } catch (err) {
     console.error('runtime settings save failed:', err.message);
   }
@@ -141,7 +144,7 @@ function saveRuntimeSettings() {
 // ============ カード生成数の統計 (/tmp 保存。再起動でリセット) ============
 const STATS_FILE = '/tmp/booth-stats.json';
 const RARITY_KEYS = ['N', 'R', 'SR', 'UR', 'LR'];
-const boothStats = { total: 0, customer: 0, samples: 0, today: 0, todayDate: '', regen: 0, byRarity: { N: 0, R: 0, SR: 0, UR: 0, LR: 0 } };
+const boothStats = { total: 0, customer: 0, samples: 0, today: 0, todayDate: '', regen: 0, byRarity: { N: 0, R: 0, SR: 0, UR: 0, LR: 0 }, byHour: Array(24).fill(0), byProvider: { cloudflare: 0, pollinations: 0, horde: 0, gemini: 0 } };
 function jstToday() { return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10); }
 function saveStats() { try { fs.writeFileSync(STATS_FILE, JSON.stringify(boothStats)); } catch (_) { /* 保存できなくても動作は続ける */ } }
 (function loadStats() {
@@ -151,15 +154,33 @@ function saveStats() { try { fs.writeFileSync(STATS_FILE, JSON.stringify(boothSt
       for (const k of ['total', 'customer', 'samples', 'today', 'regen']) if (Number.isFinite(saved[k])) boothStats[k] = saved[k];
       if (typeof saved.todayDate === 'string') boothStats.todayDate = saved.todayDate;
       if (saved.byRarity) for (const k of RARITY_KEYS) if (Number.isFinite(saved.byRarity[k])) boothStats.byRarity[k] = saved.byRarity[k];
+      if (Array.isArray(saved.byHour)) saved.byHour.forEach((v, i) => { if (i < 24 && Number.isFinite(v)) boothStats.byHour[i] = v; });
+      if (saved.byProvider) for (const k of Object.keys(boothStats.byProvider)) if (Number.isFinite(saved.byProvider[k])) boothStats.byProvider[k] = saved.byProvider[k];
     }
   } catch (_) { /* ファイルがなければ初期値のまま */ }
-  if (boothStats.todayDate !== jstToday()) { boothStats.today = 0; boothStats.todayDate = jstToday(); }
+  rolloverStatsIfNeeded();
 })();
+function rolloverStatsIfNeeded() {
+  if (boothStats.todayDate !== jstToday()) {
+    boothStats.today = 0;
+    boothStats.todayDate = jstToday();
+    boothStats.byHour = Array(24).fill(0);
+    boothStats.byProvider = { cloudflare: 0, pollinations: 0, horde: 0, gemini: 0 };
+  }
+}
+function countProviderImage(providerKey) {
+  rolloverStatsIfNeeded();
+  if (Object.prototype.hasOwnProperty.call(boothStats.byProvider, providerKey)) {
+    boothStats.byProvider[providerKey] += 1;
+    saveStats();
+  }
+}
 function countNewCard(card) {
   boothStats.total += 1;
   if (card.sample) boothStats.samples += 1; else boothStats.customer += 1;
-  if (boothStats.todayDate !== jstToday()) { boothStats.today = 0; boothStats.todayDate = jstToday(); }
+  rolloverStatsIfNeeded();
   boothStats.today += 1;
+  boothStats.byHour[new Date(Date.now() + 9 * 3600 * 1000).getUTCHours()] += 1;
   const code = RARITY_KEYS.includes(card.rarityCode) ? card.rarityCode : RARITY_KEYS[Math.max(1, Math.min(5, Number(card.rarity) || 1)) - 1];
   boothStats.byRarity[code] += 1;
   saveStats();
@@ -167,6 +188,7 @@ function countNewCard(card) {
 
 // ============ 接続中デバイス (各Chromebookが5秒ごとに状態を報告) ============
 const deviceSeen = new Map();
+const deviceCommands = new Map();
 function listDevices() {
   const now = Date.now();
   for (const [id, d] of deviceSeen) if (now - d.lastSeen > 30000) deviceSeen.delete(id);
@@ -657,6 +679,7 @@ async function generateImageWithFallbacks(imagePrompt) {
             if (p !== provider) c.abort();
           }
           console.log(`[image-race] winner: ${provider}`);
+          countProviderImage(provider);
           resolve({ image, provider: providerNames[provider], errors });
         } catch (err) {
           const t = staggerTimers.get(provider);
@@ -970,6 +993,7 @@ app.get('/api/status', (req, res) => {
     showcase: runtimeSettings.showcase,
     clientVersion: CLIENT_VERSION,
     forceReloadAt,
+    announce,
   });
 });
 
@@ -1336,6 +1360,11 @@ app.post('/api/device/ping', (req, res) => {
     cores: Number.isFinite(b.cores) ? Math.round(b.cores) : null,
     lastSeen: Date.now(),
   });
+  const cmd = deviceCommands.get(id);
+  if (cmd) {
+    deviceCommands.delete(id);
+    return res.json({ ok: true, command: cmd });
+  }
   res.json({ ok: true });
 });
 
@@ -1351,6 +1380,41 @@ function serverCpuPct() {
   const cores = Math.max(1, (require('os').cpus() || []).length);
   return Math.min(100, Math.round((usedUs / elapsedUs) * 100 / cores));
 }
+
+app.post('/api/admin/device-command', (req, res) => {
+  const b = req.body || {};
+  const id = String(b.deviceId || '').slice(0, 40);
+  if (!id || !['reload', 'mode'].includes(b.type)) return res.status(400).json({ ok: false, error: 'bad command' });
+  const cmd = { type: b.type, at: Date.now() };
+  if (b.type === 'mode') {
+    if (!['booth', 'showcase', 'admin'].includes(b.mode)) return res.status(400).json({ ok: false, error: 'bad mode' });
+    cmd.mode = b.mode;
+  }
+  deviceCommands.set(id, cmd);
+  logAdmin('admin', `device-command ${cmd.type}${cmd.mode ? `:${cmd.mode}` : ''} -> ...${id.slice(-6)}`);
+  res.json({ ok: true });
+});
+
+app.post('/api/admin/announce', (req, res) => {
+  const text = String((req.body && req.body.text) || '').slice(0, 80);
+  if (!text) return res.status(400).json({ ok: false, error: 'text required' });
+  announce = { text, at: Date.now() };
+  saveRuntimeSettings();
+  logAdmin('admin', `announce: ${text}`);
+  res.json({ ok: true, announce });
+});
+
+app.post('/api/cards/remove-samples', async (req, res) => {
+  const removed = cards.filter((c) => c.sample);
+  cards = cards.filter((c) => !c.sample);
+  saveCards(cards);
+  let fb = { deleted: 0, attempted: 0 };
+  if (HAS_FILEBASE && removed.length) {
+    fb = await deleteFilebaseObjectsForCards(removed).catch(() => ({ deleted: 0, attempted: removed.length }));
+  }
+  logAdmin('admin', `remove-samples count=${removed.length} filebaseDeleted=${fb.deleted}`);
+  res.json({ ok: true, removedCount: removed.length, cards, filebaseDeleted: fb.deleted });
+});
 
 app.post('/api/admin/force-reload', (req, res) => {
   forceReloadAt = Date.now();
