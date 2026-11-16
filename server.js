@@ -112,8 +112,8 @@ const CLIENT_VERSION = (() => {
     return 'unknown';
   }
 })();
-try {
-  const saved = JSON.parse(fs.readFileSync(RUNTIME_SETTINGS_FILE, 'utf8'));
+function applySettingsPayload(saved) {
+  if (!saved || typeof saved !== 'object') return;
   if (Array.isArray(saved.imageOrder)) {
     const order = [...new Set(saved.imageOrder.filter((p) => IMAGE_PROVIDER_KEYS.includes(p)))];
     for (const k of IMAGE_PROVIDER_KEYS) if (!order.includes(k)) order.push(k);
@@ -132,13 +132,20 @@ try {
   }
   if (Number.isFinite(saved.forceReloadAt)) forceReloadAt = saved.forceReloadAt;
   if (saved.announce && typeof saved.announce.text === 'string' && Number.isFinite(saved.announce.at)) announce = { text: saved.announce.text.slice(0, 80), at: saved.announce.at };
+}
+try {
+  applySettingsPayload(JSON.parse(fs.readFileSync(RUNTIME_SETTINGS_FILE, 'utf8')));
 } catch (_) { /* 保存済み設定がなければ初期値のまま */ }
+function settingsPayload() {
+  return { ...runtimeSettings, forceReloadAt, announce };
+}
 function saveRuntimeSettings() {
   try {
-    fs.writeFileSync(RUNTIME_SETTINGS_FILE, JSON.stringify({ ...runtimeSettings, forceReloadAt, announce }));
+    fs.writeFileSync(RUNTIME_SETTINGS_FILE, JSON.stringify(settingsPayload()));
   } catch (err) {
     console.error('runtime settings save failed:', err.message);
   }
+  scheduleFilebaseSettingsSync();
 }
 
 // ============ カード生成数の統計 (/tmp 保存。再起動でリセット) ============
@@ -215,6 +222,13 @@ const FB_ENDPOINT = FB_ENDPOINTS[0];
 let fbActiveEndpoint = FB_ENDPOINTS[0];
 const FB_REGION = process.env.FILEBASE_REGION || 'us-east-1';
 const HAS_FILEBASE = Boolean(FB_ACCESS_KEY && FB_SECRET_KEY && FB_BUCKET);
+// カード一覧のメタデータを Filebase に保存する際のキー。再起動時にここから復元する
+const FB_INDEX_KEY = 'index/cards.json';
+const FB_SETTINGS_KEY = 'index/settings.json';
+let fbRestoreDone = false;
+let fbIndexTimer = null;
+let fbSettingsRestoreDone = false;
+let fbSettingsTimer = null;
 
 // ふりがなエンジン: kuroshiro + kuromoji をサーバー内蔵で実行する。
 // 外部API・キー登録は一切不要。
@@ -354,6 +368,7 @@ function saveCards(cards) {
   } catch (err) {
     console.error('saveCards error:', err.message);
   }
+  scheduleFilebaseIndexSync();
 }
 
 /** データURLの画像を /tmp/card-images/<id>.<ext> にファイル保存し、保存先パスを返す */
@@ -781,6 +796,132 @@ function filebasePresignedGetUrl(key, expiresSec = 7 * 24 * 3600, endpoint = fbA
     crypto.createHash('sha256').update(canonicalRequest, 'utf8').digest('hex')].join('\n');
   const signature = crypto.createHmac('sha256', fbSigningKey(dateStamp)).update(stringToSign, 'utf8').digest('hex');
   return `${endpoint}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+}
+
+/** Filebaseからオブジェクトを取得する (署名付きURL経由)。無い・失敗時は null */
+async function filebaseGetObject(key) {
+  if (!HAS_FILEBASE) return null;
+  const endpoints = [fbActiveEndpoint, ...FB_ENDPOINTS.filter((e) => e !== fbActiveEndpoint)];
+  for (const endpoint of endpoints) {
+    try {
+      const url = filebasePresignedGetUrl(key, 300, endpoint);
+      const res = await fetch(url);
+      if (res.ok) {
+        if (fbActiveEndpoint !== endpoint) fbActiveEndpoint = endpoint;
+        return Buffer.from(await res.arrayBuffer());
+      }
+    } catch (err) { /* 次のエンドポイントを試す */ }
+  }
+  return null;
+}
+
+/** カード一覧のメタデータ (画像データ自体は除く) を Filebase の index/cards.json に同期する */
+function scheduleFilebaseIndexSync() {
+  if (!HAS_FILEBASE || !fbRestoreDone) return;
+  if (fbIndexTimer) clearTimeout(fbIndexTimer);
+  fbIndexTimer = setTimeout(() => { syncFilebaseIndexNow().catch(() => {}); }, 800);
+}
+
+async function syncFilebaseIndexNow() {
+  if (!HAS_FILEBASE || !fbRestoreDone) return;
+  const meta = cards.map((c) => {
+    const copy = { ...c };
+    delete copy.image;
+    delete copy.imageDataUrl;
+    delete copy.imageFile;
+    return copy;
+  });
+  await filebasePutWithRetry(FB_INDEX_KEY, Buffer.from(JSON.stringify({ version: 1, savedAt: Date.now(), cards: meta }), 'utf8'), 'application/json');
+  logAdmin('filebase-index', `${meta.length}枚のカード情報をFilebaseに保存`);
+}
+
+/** 変更した設定 (API・展示・お知らせ等) を Filebase の index/settings.json に同期する */
+function scheduleFilebaseSettingsSync() {
+  if (!HAS_FILEBASE || !fbSettingsRestoreDone) return;
+  if (fbSettingsTimer) clearTimeout(fbSettingsTimer);
+  fbSettingsTimer = setTimeout(() => { syncSettingsToFilebaseNow().catch(() => {}); }, 800);
+}
+
+async function syncSettingsToFilebaseNow() {
+  if (!HAS_FILEBASE || !fbSettingsRestoreDone) return;
+  await filebasePutWithRetry(FB_SETTINGS_KEY, Buffer.from(JSON.stringify(settingsPayload()), 'utf8'), 'application/json');
+  logAdmin('filebase-settings', '設定をFilebaseに保存しました');
+}
+
+/** 起動時: Filebase に保存された設定を復元する (Render再起動で設定が初期値に戻らないように) */
+async function restoreSettingsFromFilebase() {
+  if (!HAS_FILEBASE) { fbSettingsRestoreDone = true; return; }
+  try {
+    const buf = await filebaseGetObject(FB_SETTINGS_KEY);
+    if (buf) {
+      applySettingsPayload(JSON.parse(buf.toString('utf8')));
+      saveRuntimeSettings();
+      logAdmin('filebase-settings-restore', 'Filebaseから設定を復元しました');
+    } else {
+      logAdmin('filebase-settings-restore', '保存された設定はありませんでした');
+    }
+  } catch (err) {
+    logAdmin('filebase-settings-restore-error', err.message);
+  } finally {
+    fbSettingsRestoreDone = true;
+    scheduleFilebaseSettingsSync();
+  }
+}
+
+/**
+ * 起動時: Filebase の index/cards.json と保存済みPNGからカード一覧を復元する。
+ * Render の再起動で /tmp が消えても、展示のカードが消えないようにするため。
+ * 復元したカードは完成PNGがそのまま画像になる (restoredComposite)。
+ */
+async function restoreCardsFromFilebase() {
+  if (!HAS_FILEBASE) { fbRestoreDone = true; return; }
+  try {
+    const buf = await filebaseGetObject(FB_INDEX_KEY);
+    if (!buf) {
+      logAdmin('filebase-restore', '保存されたカード情報はありませんでした');
+      return;
+    }
+    let list = [];
+    try {
+      const parsed = JSON.parse(buf.toString('utf8'));
+      if (Array.isArray(parsed.cards)) list = parsed.cards;
+    } catch (_) { /* 壊れた索引は無視 */ }
+    const localIds = new Set(cards.map((c) => c.id));
+    const missing = list.filter((c) => c && c.id && c.filebaseCardKey && !localIds.has(c.id));
+    if (missing.length === 0) {
+      logAdmin('filebase-restore', '復元するカードはありませんでした');
+      return;
+    }
+    logAdmin('filebase-restore', `${missing.length}枚のカードを復元します`);
+    const restored = [];
+    for (const meta of missing) {
+      const imgBuf = await filebaseGetObject(meta.filebaseCardKey);
+      if (!imgBuf) {
+        logAdmin('filebase-restore-skip', `${meta.id}: 画像が見つかりませんでした`);
+        continue;
+      }
+      const dataUrl = `data:image/png;base64,${imgBuf.toString('base64')}`;
+      restored.push({
+        ...meta,
+        image: dataUrl,
+        imageDataUrl: dataUrl,
+        restoredComposite: true,
+        filebaseCardUrl: filebasePresignedGetUrl(meta.filebaseCardKey),
+      });
+    }
+    if (restored.length > 0) {
+      cards = [...cards, ...restored]
+        .sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0))
+        .slice(-MAX_CARDS);
+      saveCards(cards);
+      logAdmin('filebase-restore', `${restored.length}枚のカードを復元しました`);
+    }
+  } catch (err) {
+    logAdmin('filebase-restore-error', err.message);
+  } finally {
+    fbRestoreDone = true;
+    scheduleFilebaseIndexSync();
+  }
 }
 
 /* ------------------------- 管理画面用: 動作ログと再試行 ------------------------- */
@@ -1251,6 +1392,7 @@ app.post('/api/cards/image', async (req, res) => {
     card.filebaseCardKey = key;
     card.filebaseCardUrl = filebasePresignedGetUrl(key);
     saveCards(cards);
+    syncFilebaseIndexNow().catch(() => {});
     logAdmin('filebase-card-ok', key);
     res.json({ ok: true, storage: 'filebase', key, url: card.filebaseCardUrl });
   } catch (err) {
@@ -1559,6 +1701,7 @@ app.post('/api/cards/reset', async (req, res) => {
 app.post('/api/cards/purge-filebase', async (req, res) => {
   if (!HAS_FILEBASE) return res.json({ ok: true, deleted: 0, attempted: 0, note: 'filebase not configured' });
   const result = await deleteFilebaseObjectsForCards(cards);
+  await filebaseDeleteObject(FB_INDEX_KEY).catch(() => {});
   for (const card of cards) {
     delete card.filebaseCardKey;
     delete card.filebaseCardUrl;
@@ -1575,6 +1718,8 @@ app.get('*', (req, res) => {
 });
 
 app.listen(PORT, () => {
+  restoreSettingsFromFilebase();
+  restoreCardsFromFilebase();
   console.log(`AI Trading Card Booth listening on port ${PORT}`);
   console.log(`Gemini API key: ${GEMINI_API_KEY ? 'configured' : 'not set (fallback mode)'}`);
   console.log(`Cloudflare Workers AI: ${CF_ACCOUNT_ID && CF_API_TOKEN ? 'configured' : 'not set'}`);

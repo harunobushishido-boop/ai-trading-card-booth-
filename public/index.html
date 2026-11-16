@@ -641,7 +641,7 @@
        総管理画面 (左上ロゴを3回クリックで開く。管理用Chromebook専用)
        サーバー設定は全端末に反映される
        ===================================================================== -->
-  <div id="admin-console" class="hidden fixed inset-0 z-[80] bg-slate-950 overflow-y-auto" style="background: radial-gradient(1000px 520px at 12% -5%, rgba(34,211,238,0.16), transparent 60%), radial-gradient(900px 520px at 92% 0%, rgba(217,70,239,0.14), transparent 60%), #020617">
+  <div id="admin-console" class="hidden fixed inset-0 z-[80] bg-slate-950 overflow-y-auto" style="background: radial-gradient(1000px 520px at 12% -5%, rgba(34,211,238,0.16), transparent 60%), radial-gradient(900px 520px at 92% 0%, rgba(217,70,239,0.14), transparent 60%), #020617; overflow-x: hidden">
     <div class="max-w-5xl mx-auto p-4 md:p-6 pb-16">
       <div class="flex items-center justify-between gap-3 mb-1">
         <div>
@@ -673,7 +673,7 @@
         <button id="btn-settings-test" type="button" class="w-full mt-3 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md transition active:scale-95">接続テストを実行</button>
         <pre id="settings-test-result" class="hidden mt-2 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:10rem; overflow-y:auto;"></pre>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">最近の動作ログ</h4>
-        <div id="console-log" class="space-y-1 text-[11px] text-slate-400" style="max-height:9rem; overflow-y:auto;"></div>
+        <div id="console-log" class="space-y-1 text-[11px] text-slate-400" style="max-height:9rem; overflow-y:auto; overflow-wrap:anywhere;"></div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">📊 カード生成数</h4>
         <div id="console-stats" class="text-xs text-slate-200">読み込み中…</div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💻 接続中の端末（メモリ・CPU状況）</h4>
@@ -688,7 +688,7 @@
         <p class="text-[10px] text-slate-500 mt-1.5">テストカードは展示には登録されません。「全端末を開き直す」は、ブースと展示の全端末に再読み込みを指示します（この管理タブは開き直しません）。</p>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">📣 全端末へのお知らせ</h4>
         <div class="flex gap-2">
-          <input id="announce-input" type="text" maxlength="80" placeholder="例：あと10分で受付終了です" class="flex-1 rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white text-xs font-bold">
+          <input id="announce-input" type="text" maxlength="80" placeholder="例：あと10分で受付終了です" class="flex-1 min-w-0 rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white text-xs font-bold">
           <button id="btn-announce-send" type="button" class="px-4 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-cyan-600 to-fuchsia-600 hover:from-cyan-500 hover:to-fuchsia-500 text-white shadow-md transition active:scale-95">送る</button>
         </div>
         <p class="text-[10px] text-slate-500 mt-1.5">ブースと展示の全端末の画面上部に、大きく表示されます（約15秒）。</p>
@@ -716,7 +716,7 @@
           <button id="btn-remove-samples" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95">サンプルを全部消す</button>
           <button id="btn-remove-samples-confirm" type="button" class="hidden px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition active:scale-95">本当に全部消す</button>
         </div>
-        <div id="console-card-grid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5"></div>
+        <div id="console-card-grid" class="grid grid-cols-3 gap-2"></div>
         <p id="console-card-empty" class="hidden text-xs text-slate-500 py-4 text-center">カードがありません</p>
       </section>
 
@@ -787,7 +787,7 @@
         </div>
         <div class="mt-4">
           <p class="text-xs font-bold text-slate-200 mb-1.5">展示モニターのプレビュー（実際の表示）</p>
-          <iframe id="showcase-preview" data-src="/?mode=kaiten&embed=1" class="w-full rounded-xl border border-slate-700 bg-slate-950" style="height:340px; pointer-events:none;" title="展示プレビュー"></iframe>
+          <iframe id="showcase-preview" data-src="/?mode=kaiten&embed=1" class="w-full rounded-xl border border-slate-700 bg-slate-950" style="height:min(340px, 52vh); pointer-events:none;" title="展示プレビュー"></iframe>
         </div>
       </section>
 
@@ -1538,6 +1538,15 @@
         const theme = RARITY_CONFIG[rarity] || RARITY_CONFIG[3];
 
         ctx.clearRect(0, 0, W, H);
+
+        // Filebaseから復元したカードは、完成済みPNG (枠・文字まで焼き込み済み) を全面に描く
+        if (card.restoredComposite && card.imageDataUrl) {
+          try {
+            const fullImg = await loadImageAsync(card.imageDataUrl);
+            ctx.drawImage(fullImg, 0, 0, W, H);
+            return;
+          } catch (_) { /* 読めなければ通常の描画にフォールバック */ }
+        }
 
         // 1. 外枠ベース（角丸カードフレーム）
         ctx.save();
