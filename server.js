@@ -98,6 +98,7 @@ for (const k of IMAGE_PROVIDER_KEYS) {
 }
 const RUNTIME_SETTINGS_FILE = '/tmp/booth-settings.json';
 let forceReloadAt = 0;
+let settingsUpdatedAt = 0;
 let announce = { text: '', at: 0 };
 // 配布中クライアントの版数。デプロイ (ファイル変更) で変わり、開きっぱなしの
 // 端末が /api/status 経由で検知して自動で開き直すために使う
@@ -132,19 +133,24 @@ function applySettingsPayload(saved) {
   }
   if (Number.isFinite(saved.forceReloadAt)) forceReloadAt = saved.forceReloadAt;
   if (saved.announce && typeof saved.announce.text === 'string' && Number.isFinite(saved.announce.at)) announce = { text: saved.announce.text.slice(0, 80), at: saved.announce.at };
+  if (Number.isFinite(saved.updatedAt)) settingsUpdatedAt = Math.max(settingsUpdatedAt, saved.updatedAt);
 }
 try {
   applySettingsPayload(JSON.parse(fs.readFileSync(RUNTIME_SETTINGS_FILE, 'utf8')));
 } catch (_) { /* 保存済み設定がなければ初期値のまま */ }
 function settingsPayload() {
-  return { ...runtimeSettings, forceReloadAt, announce };
+  return { ...runtimeSettings, forceReloadAt, announce, updatedAt: settingsUpdatedAt };
 }
-function saveRuntimeSettings() {
+function persistRuntimeSettingsToTmp() {
   try {
     fs.writeFileSync(RUNTIME_SETTINGS_FILE, JSON.stringify(settingsPayload()));
   } catch (err) {
     console.error('runtime settings save failed:', err.message);
   }
+}
+function saveRuntimeSettings() {
+  settingsUpdatedAt = Date.now();
+  persistRuntimeSettingsToTmp();
   scheduleFilebaseSettingsSync();
 }
 
@@ -225,6 +231,9 @@ const HAS_FILEBASE = Boolean(FB_ACCESS_KEY && FB_SECRET_KEY && FB_BUCKET);
 // カード一覧のメタデータを Filebase に保存する際のキー。再起動時にここから復元する
 const FB_INDEX_KEY = 'index/cards.json';
 const FB_SETTINGS_KEY = 'index/settings.json';
+const FB_META_PREFIX = 'meta/';
+// 同じリポジトリから複数のサーバーを立てる場合の識別名 (任意。管理画面の表示用)
+const NODE_ID = process.env.BOOTH_NODE_ID || '';
 let fbRestoreDone = false;
 let fbIndexTimer = null;
 let fbSettingsRestoreDone = false;
@@ -636,7 +645,7 @@ async function hordeImage(imagePrompt, externalSignal) {
  * 明らかな失敗 (エラー応答など) の場合は 120秒待たず即次の候補へ切り替える。
  * 戻り値: { image, provider, errors: { cloudflare, pollinations, horde, gemini } }
  */
-async function generateImageWithFallbacks(imagePrompt) {
+async function generateImageWithFallbacks(imagePrompt, onProviderStart) {
   const errors = { cloudflare: '', pollinations: '', horde: '', gemini: '' };
   const providerFns = { cloudflare: cloudflareImage, pollinations: pollinationsImage, horde: hordeImage, gemini: geminiImage };
   const providerNames = { cloudflare: 'cloudflare-workers-ai', pollinations: 'pollinations', horde: 'ai-horde', gemini: 'gemini-image' };
@@ -674,6 +683,7 @@ async function generateImageWithFallbacks(imagePrompt) {
       started += 1;
       const controller = new AbortController();
       controllers.set(provider, controller);
+      if (onProviderStart) { try { onProviderStart(provider, providerNames[provider]); } catch (_) { /* 状態表示用なので失敗しても生成は続ける */ } }
       // この候補が制限時間内に終わらなければ、次の候補を並列で開始する
       if (started < runnable.length && runtimeSettings.raceStaggerMs > 0) {
         staggerTimers.set(provider, setTimeout(() => {
@@ -921,7 +931,217 @@ async function restoreCardsFromFilebase() {
   } finally {
     fbRestoreDone = true;
     scheduleFilebaseIndexSync();
+    // 複数サーバー共有: 手元のカードを meta/<id>.json として公開する
+    for (const c of cards) writeCardMeta(c).catch(() => {});
   }
+}
+
+
+/* ---------------- 複数サーバー共有 (Filebase経由) と生成中ジョブ ----------------
+   同じリポジトリから複数のサーバーを立てた場合に、カードと設定を Filebase で共有する。
+   カードは meta/<id>.json に1枚ずつ保存し、各サーバーが2秒ごとに一覧を見て
+   増えた・変わった・消えたカードを取り込む。設定は updatedAt が新しい方を取り込む。 */
+
+function decodeXmlEntities(text) {
+  return String(text).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n))).replace(/&amp;/g, '&');
+}
+
+/** バケット内のキーを prefix で一覧する (S3 ListObjects V2)。失敗時は null (空とは区別する) */
+async function filebaseListKeys(prefix) {
+  if (!HAS_FILEBASE) return null;
+  const endpointsToTry = [fbActiveEndpoint, ...FB_ENDPOINTS.filter((e) => e !== fbActiveEndpoint)];
+  let lastErr = null;
+  for (const endpoint of endpointsToTry) {
+    try {
+      const out = [];
+      let token = '';
+      for (let page = 0; page < 20; page += 1) {
+        const host = new URL(endpoint).host;
+        const payloadHash = crypto.createHash('sha256').update(Buffer.alloc(0)).digest('hex');
+        const { dateStamp, amzDate } = fbDateParts();
+        const params = { 'list-type': '2', prefix };
+        if (token) params['continuation-token'] = token;
+        const canonicalQuery = Object.keys(params).sort().map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(params[k])}`).join('&');
+        const canonicalHeaders = `host:${host}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+        const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+        const canonicalRequest = ['GET', `/${FB_BUCKET}`, canonicalQuery, canonicalHeaders, signedHeaders, payloadHash].join('\n');
+        const scope = `${dateStamp}/${FB_REGION}/s3/aws4_request`;
+        const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, crypto.createHash('sha256').update(canonicalRequest, 'utf8').digest('hex')].join('\n');
+        const signature = crypto.createHmac('sha256', fbSigningKey(dateStamp)).update(stringToSign, 'utf8').digest('hex');
+        const authorization = `AWS4-HMAC-SHA256 Credential=${FB_ACCESS_KEY}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+        const res = await fetch(`${endpoint}/${FB_BUCKET}?${canonicalQuery}`, {
+          headers: { 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate, Authorization: authorization },
+        });
+        if (!res.ok) throw new Error(`filebase list status ${res.status}`);
+        const xml = await res.text();
+        for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+          const key = (m[1].match(/<Key>([^<]*)<\/Key>/) || [])[1];
+          const lm = (m[1].match(/<LastModified>([^<]*)<\/LastModified>/) || [])[1] || '';
+          if (key) out.push({ key: decodeXmlEntities(key), lastModified: lm });
+        }
+        const truncated = /<IsTruncated>true<\/IsTruncated>/.test(xml);
+        const nextToken = (xml.match(/<NextContinuationToken>([^<]*)<\/NextContinuationToken>/) || [])[1];
+        if (!truncated || !nextToken) break;
+        token = decodeXmlEntities(nextToken);
+      }
+      fbActiveEndpoint = endpoint;
+      return out;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  if (lastErr) logAdmin('filebase-list-error', lastErr.message);
+  return null;
+}
+
+const knownRemoteMetas = new Map(); // id -> LastModified (Filebase上で確認済みの版)
+const pendingMetaWrites = new Map(); // id -> 書き込み開始時刻 (自分の書き込み中は削除判定しない)
+
+function cardMetaPayload(card) {
+  const copy = { ...card };
+  delete copy.image;
+  delete copy.imageDataUrl;
+  delete copy.imageFile;
+  return copy;
+}
+
+async function writeCardMeta(card) {
+  if (!HAS_FILEBASE || !fbRestoreDone || !card || !card.id) return;
+  card.metaUpdatedAt = Date.now();
+  pendingMetaWrites.set(card.id, Date.now());
+  try {
+    await filebasePutWithRetry(`${FB_META_PREFIX}${card.id}.json`, Buffer.from(JSON.stringify(cardMetaPayload(card)), 'utf8'), 'application/json');
+  } catch (err) {
+    logAdmin('filebase-meta-error', `${card.id}: ${err.message}`);
+  } finally {
+    setTimeout(() => pendingMetaWrites.delete(card.id), 5000);
+  }
+}
+
+async function deleteCardMeta(id) {
+  if (!HAS_FILEBASE || !id) return;
+  knownRemoteMetas.delete(id);
+  await filebaseDeleteObject(`${FB_META_PREFIX}${id}.json`).catch(() => {});
+}
+
+let peerSyncRunning = false;
+async function peerSyncOnce() {
+  if (!HAS_FILEBASE || peerSyncRunning) return;
+  peerSyncRunning = true;
+  try {
+    // 設定: 他のサーバーで変更された新しい設定を取り込む
+    if (fbSettingsRestoreDone) {
+      const sbuf = await filebaseGetObject(FB_SETTINGS_KEY);
+      if (sbuf) {
+        try {
+          const payload = JSON.parse(sbuf.toString('utf8'));
+          if (payload && Number.isFinite(payload.updatedAt) && payload.updatedAt > settingsUpdatedAt) {
+            settingsUpdatedAt = payload.updatedAt;
+            applySettingsPayload(payload);
+            persistRuntimeSettingsToTmp();
+            logAdmin('peer-settings', '他のサーバーの設定を取り込みました');
+          }
+        } catch (_) { /* 壊れた設定は無視 */ }
+      }
+    }
+    if (!fbRestoreDone) return;
+    // カード: meta/ の一覧と手元を比べる
+    const listing = await filebaseListKeys(FB_META_PREFIX);
+    if (!listing) return; // 一覧が取れないときは削除判定をしない (誤削除防止)
+    const remoteIds = new Set();
+    let changed = false;
+    for (const entry of listing) {
+      const id = entry.key.slice(FB_META_PREFIX.length).replace(/\.json$/, '');
+      if (!id || id.includes('/')) continue;
+      remoteIds.add(id);
+      if (pendingMetaWrites.has(id)) { knownRemoteMetas.set(id, entry.lastModified); continue; }
+      if (knownRemoteMetas.get(id) === entry.lastModified) continue;
+      const buf = await filebaseGetObject(entry.key);
+      if (!buf) continue;
+      let meta = null;
+      try { meta = JSON.parse(buf.toString('utf8')); } catch (_) { /* 壊れたメタは無視 */ }
+      if (!meta || meta.id !== id) { knownRemoteMetas.set(id, entry.lastModified); continue; }
+      knownRemoteMetas.set(id, entry.lastModified);
+      const localIdx = cards.findIndex((c) => c.id === id);
+      const local = localIdx >= 0 ? cards[localIdx] : null;
+      if (!local) {
+        // 新しいカード: 完成PNGの保存先があるものだけ取り込む (PNG保存前のメタは次の同期で取り込む)
+        if (!meta.filebaseCardKey) continue;
+        const imgBuf = await filebaseGetObject(meta.filebaseCardKey);
+        if (!imgBuf) continue;
+        const dataUrl = `data:image/png;base64,${imgBuf.toString('base64')}`;
+        cards.push({ ...meta, image: dataUrl, imageDataUrl: dataUrl, restoredComposite: true, filebaseCardUrl: filebasePresignedGetUrl(meta.filebaseCardKey) });
+        changed = true;
+        logAdmin('peer-cards', `他のサーバーのカードを取り込み: ${meta.name || id}`);
+      } else if ((meta.metaUpdatedAt || 0) > (local.metaUpdatedAt || 0)) {
+        // 既存カードの更新 (画像の再生成など)
+        const merged = { ...local, ...meta };
+        const needImage = Boolean(meta.filebaseCardKey) && ((meta.filebaseCardUpdatedAt || 0) > (local.filebaseCardUpdatedAt || 0) || !local.imageDataUrl);
+        if (needImage) {
+          const imgBuf = await filebaseGetObject(meta.filebaseCardKey);
+          if (imgBuf) {
+            const dataUrl = `data:image/png;base64,${imgBuf.toString('base64')}`;
+            merged.image = dataUrl;
+            merged.imageDataUrl = dataUrl;
+            merged.restoredComposite = true;
+            merged.filebaseCardUrl = filebasePresignedGetUrl(meta.filebaseCardKey);
+          }
+        } else {
+          merged.image = local.image;
+          merged.imageDataUrl = local.imageDataUrl;
+          if (local.restoredComposite) merged.restoredComposite = true;
+        }
+        cards[localIdx] = merged;
+        changed = true;
+      }
+    }
+    // 消えたカード: 前回まで Filebase にあったのに今回ないものは、手元からも消す
+    for (const id of [...knownRemoteMetas.keys()]) {
+      if (remoteIds.has(id) || pendingMetaWrites.has(id)) continue;
+      knownRemoteMetas.delete(id);
+      const idx = cards.findIndex((c) => c.id === id);
+      if (idx >= 0) {
+        const [gone] = cards.splice(idx, 1);
+        changed = true;
+        logAdmin('peer-cards', `他のサーバーで消えたカードを反映: ${gone.name || id}`);
+      }
+    }
+    if (changed) {
+      cards = cards.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0)).slice(-MAX_CARDS);
+      saveCards(cards);
+    }
+  } catch (err) {
+    logAdmin('peer-sync-error', err.message);
+  } finally {
+    peerSyncRunning = false;
+  }
+}
+
+/* ------------------------- 生成中ジョブ (フェーズの見える化) ------------------------- */
+
+const generationJobs = new Map();
+function jobStart(id, kind, phase = 'text') {
+  if (!id) return;
+  generationJobs.set(id, { id, kind, phase, providerKey: '', providerName: '', name: '', errorCode: '', startedAt: Date.now(), updatedAt: Date.now(), finishedAt: 0 });
+}
+function jobUpdate(id, patch) {
+  const job = id ? generationJobs.get(id) : null;
+  if (!job) return;
+  Object.assign(job, patch, { updatedAt: Date.now() });
+}
+function jobFinish(id, ok, extra = {}) {
+  const job = id ? generationJobs.get(id) : null;
+  if (!job) return;
+  Object.assign(job, { phase: ok ? 'done' : 'error', finishedAt: Date.now(), updatedAt: Date.now() }, extra);
+}
+function listGenerationJobs() {
+  const now = Date.now();
+  const out = [];
+  for (const [id, job] of generationJobs) {
+    if (job.finishedAt && now - job.finishedAt > 30000) { generationJobs.delete(id); continue; }
+    out.push({ ...job, elapsedSec: Math.max(0, Math.round((now - job.startedAt) / 1000)) });
+  }
+  return out.sort((a, b) => b.startedAt - a.startedAt);
 }
 
 /* ------------------------- 管理画面用: 動作ログと再試行 ------------------------- */
@@ -1135,6 +1355,7 @@ app.get('/api/status', (req, res) => {
     clientVersion: CLIENT_VERSION,
     forceReloadAt,
     announce,
+    nodeId: NODE_ID,
   });
 });
 
@@ -1143,6 +1364,8 @@ app.post('/api/generate-card', async (req, res) => {
   const features = String((req.body && req.body.features) || '').slice(0, 200);
   const styleAndBg = String((req.body && req.body.styleAndBg) || '').slice(0, 200);
   if (!role) return res.status(400).json({ error: 'role is required' });
+  const jobId = String((req.body && req.body.jobId) || '').slice(0, 64);
+  jobStart(jobId, 'card');
 
   const rarity = evaluateRarity(role, features, styleAndBg);
   let config = null;
@@ -1173,6 +1396,7 @@ app.post('/api/generate-card', async (req, res) => {
   }
   // 生成失敗時は簡易カードでごまかさず、エラーコードを返して止める (E101: 設定生成の失敗)
   if (!config) {
+    jobFinish(jobId, false, { errorCode: 'E101' });
     logAdmin('error', `generate-failed code=E101 detail=${geminiError}`);
     return res.status(502).json({
       ok: false,
@@ -1191,11 +1415,13 @@ app.post('/api/generate-card', async (req, res) => {
   console.log(`[generate] image prompt via ${aiImagePrompt ? 'gemini' : 'template'} -> ${imagePrompt.slice(0, 120)}...`);
 
   // 画像生成APIを順に試す。制限や障害でダメなら次のAPIへ自動切替する。
-  const { image, provider: imageProvider, errors: imageErrors } = await generateImageWithFallbacks(imagePrompt);
+  jobUpdate(jobId, { phase: 'image' });
+  const { image, provider: imageProvider, errors: imageErrors } = await generateImageWithFallbacks(imagePrompt, (key, name) => jobUpdate(jobId, { providerKey: key, providerName: name }));
 
   // 画像が作れなかったらカードは作らず、エラーコードを返す (E102: 画像生成の失敗)
   if (!image) {
     const detail = imageErrorsDetail(imageErrors);
+    jobFinish(jobId, false, { errorCode: 'E102' });
     logAdmin('error', `generate-failed code=E102 detail=${detail}`);
     return res.status(502).json({
       ok: false,
@@ -1205,6 +1431,7 @@ app.post('/api/generate-card', async (req, res) => {
     });
   }
 
+  jobFinish(jobId, true, { name: config.name, providerName: imageProvider });
   logAdmin('generate', `provider=${imageProvider} prompt=${aiImagePrompt ? 'gemini' : 'template'} rarity=${rarity} name=${config.name}`);
   const cardData = {
     name: config.name,
@@ -1239,16 +1466,26 @@ app.post('/api/regenerate-image', async (req, res) => {
   if (!prompt) {
     return res.status(400).json({ ok: false, errorCode: 'E104', error: '画像プロンプトがありません' });
   }
-  const { image, provider: imageProvider, errors: imageErrors } = await generateImageWithFallbacks(prompt);
+  const jobId = String((req.body && req.body.jobId) || '').slice(0, 64);
+  jobStart(jobId, 'regen', 'image');
+  const { image, provider: imageProvider, errors: imageErrors } = await generateImageWithFallbacks(prompt, (key, name) => jobUpdate(jobId, { providerKey: key, providerName: name }));
   if (!image) {
     const detail = imageErrorsDetail(imageErrors);
+    jobFinish(jobId, false, { errorCode: 'E102' });
     logAdmin('error', `regen-failed code=E102 detail=${detail}`);
     return res.status(502).json({ ok: false, errorCode: 'E102', error: '画像生成に失敗しました', detail });
   }
+  jobFinish(jobId, true, { providerName: imageProvider });
   logAdmin('generate', `regen provider=${imageProvider}`);
   boothStats.regen += 1;
   saveStats();
   res.json({ ok: true, imageDataUrl: image, imageProvider });
+});
+
+app.get('/api/generation-status', (req, res) => {
+  const id = String((req.query && req.query.jobId) || '').slice(0, 64);
+  const job = id ? listGenerationJobs().find((j) => j.id === id) || null : null;
+  res.json({ ok: true, job });
 });
 
 app.get('/api/cards', (req, res) => {
@@ -1305,12 +1542,14 @@ app.post('/api/cards', async (req, res) => {
       const [removed] = cards.splice(sampleIdx, 1);
       removedSampleId = removed.id;
       logAdmin('info', `sample-removed id=${removed.id} name=${removed.name} (replaced by customer card)`);
+      deleteCardMeta(removed.id).catch(() => {});
       if (HAS_FILEBASE) {
         deleteFilebaseObjectsForCards([removed]).catch((err) => console.error('sample filebase delete error:', err.message));
       }
     }
   }
   saveCards(cards);
+  writeCardMeta(card).catch(() => {});
   res.status(201).json({ card, cards, removedSampleId });
 });
 
@@ -1324,6 +1563,7 @@ app.post('/api/cards/remove', async (req, res) => {
   if (idx < 0) return res.status(404).json({ ok: false, error: 'card not found' });
   const [removed] = cards.splice(idx, 1);
   saveCards(cards);
+  deleteCardMeta(removed.id).catch(() => {});
   const fb = HAS_FILEBASE ? await deleteFilebaseObjectsForCards([removed]) : { deleted: 0, attempted: 0 };
   if (removed.imageFile) {
     try { fs.unlinkSync(removed.imageFile); } catch (e) { /* 既に無ければ無視 */ }
@@ -1391,7 +1631,9 @@ app.post('/api/cards/image', async (req, res) => {
     await filebasePutWithRetry(key, parsed.buffer, 'image/png');
     card.filebaseCardKey = key;
     card.filebaseCardUrl = filebasePresignedGetUrl(key);
+    card.filebaseCardUpdatedAt = Date.now();
     saveCards(cards);
+    writeCardMeta(card).catch(() => {});
     syncFilebaseIndexNow().catch(() => {});
     logAdmin('filebase-card-ok', key);
     res.json({ ok: true, storage: 'filebase', key, url: card.filebaseCardUrl });
@@ -1554,6 +1796,7 @@ app.post('/api/cards/remove-samples', async (req, res) => {
   if (HAS_FILEBASE && removed.length) {
     fb = await deleteFilebaseObjectsForCards(removed).catch(() => ({ deleted: 0, attempted: removed.length }));
   }
+  for (const c of removed) deleteCardMeta(c.id).catch(() => {});
   logAdmin('admin', `remove-samples count=${removed.length} filebaseDeleted=${fb.deleted}`);
   res.json({ ok: true, removedCount: removed.length, cards, filebaseDeleted: fb.deleted });
 });
@@ -1594,6 +1837,8 @@ app.get('/api/admin/status', (req, res) => {
       heapMB: Math.round(process.memoryUsage().heapUsed / 1048576),
     },
     serverCpuPct: serverCpuPct(),
+    generating: listGenerationJobs(),
+    nodeId: NODE_ID,
     log: adminLog,
   });
 });
@@ -1692,8 +1937,10 @@ app.post('/api/cards/reset', async (req, res) => {
   const withSamples = Boolean(req.body && req.body.withSamples);
   // リセット時はFilebase上のカード画像も一緒に消す (ウェブサイトから消せるように)
   const fbResult = HAS_FILEBASE ? await deleteFilebaseObjectsForCards(cards) : { deleted: 0, attempted: 0 };
+  for (const c of cards) deleteCardMeta(c.id).catch(() => {});
   cards = withSamples ? sampleCards() : [];
   saveCards(cards);
+  for (const c of cards) writeCardMeta(c).catch(() => {});
   res.json({ cards, filebaseDeleted: fbResult.deleted, filebaseAttempted: fbResult.attempted });
 });
 
@@ -1702,6 +1949,11 @@ app.post('/api/cards/purge-filebase', async (req, res) => {
   if (!HAS_FILEBASE) return res.json({ ok: true, deleted: 0, attempted: 0, note: 'filebase not configured' });
   const result = await deleteFilebaseObjectsForCards(cards);
   await filebaseDeleteObject(FB_INDEX_KEY).catch(() => {});
+  const metaKeys = await filebaseListKeys(FB_META_PREFIX);
+  if (Array.isArray(metaKeys)) {
+    for (const entry of metaKeys) await filebaseDeleteObject(entry.key).catch(() => {});
+    knownRemoteMetas.clear();
+  }
   for (const card of cards) {
     delete card.filebaseCardKey;
     delete card.filebaseCardUrl;
@@ -1720,6 +1972,7 @@ app.get('*', (req, res) => {
 app.listen(PORT, () => {
   restoreSettingsFromFilebase();
   restoreCardsFromFilebase();
+  if (HAS_FILEBASE) setInterval(() => { peerSyncOnce().catch(() => {}); }, 2000);
   console.log(`AI Trading Card Booth listening on port ${PORT}`);
   console.log(`Gemini API key: ${GEMINI_API_KEY ? 'configured' : 'not set (fallback mode)'}`);
   console.log(`Cloudflare Workers AI: ${CF_ACCOUNT_ID && CF_API_TOKEN ? 'configured' : 'not set'}`);

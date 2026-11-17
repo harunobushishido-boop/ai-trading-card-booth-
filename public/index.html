@@ -674,6 +674,10 @@
         <pre id="settings-test-result" class="hidden mt-2 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:10rem; overflow-y:auto;"></pre>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">最近の動作ログ</h4>
         <div id="console-log" class="space-y-1 text-[11px] text-slate-400" style="max-height:9rem; overflow-y:auto; overflow-wrap:anywhere;"></div>
+        <div id="console-generating" class="hidden mt-4">
+          <h4 class="mb-1.5 text-xs font-bold text-slate-300">🎨 生成中のカード</h4>
+          <div id="console-generating-list" class="space-y-1.5 text-xs text-slate-200"></div>
+        </div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">📊 カード生成数</h4>
         <div id="console-stats" class="text-xs text-slate-200">読み込み中…</div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💻 接続中の端末（メモリ・CPU状況）</h4>
@@ -2243,11 +2247,34 @@
         let genError = null;
 
         // サーバー経由で生成する。失敗したら簡易カードでごまかさず、エラーコードを出して止める。
+        // 生成中はジョブの状態を見て「文章を作成中／画像を生成中」を待ち画面に表示する
+        const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const forgingTextEl = document.getElementById('forging-status-text');
+        const forgingDefaultHtml = forgingTextEl ? forgingTextEl.innerHTML : '';
+        const providerShortNames = { cloudflare: 'Cloudflare', pollinations: 'Pollinations', horde: 'AI Horde', gemini: 'Gemini' };
+        const jobPollTimer = setInterval(async () => {
+          try {
+            const jr = await fetch(`/api/generation-status?jobId=${encodeURIComponent(jobId)}`);
+            const jd = await jr.json();
+            const job = jd && jd.job;
+            if (!job || !forgingTextEl) return;
+            if (job.phase === 'text') {
+              forgingTextEl.textContent = 'カードの文章（名前・必殺技・プロフィール）を考えているよ…';
+            } else if (job.phase === 'image') {
+              const pn = providerShortNames[job.providerKey] || '';
+              forgingTextEl.textContent = pn ? `絵を描いているよ…（${pn}で生成中）` : '絵を描いているよ…';
+            }
+          } catch (_) { /* 状態表示だけなので失敗しても生成は続ける */ }
+        }, 1200);
+        const stopJobPoll = () => {
+          clearInterval(jobPollTimer);
+          if (forgingTextEl) forgingTextEl.innerHTML = forgingDefaultHtml;
+        };
         try {
           const res = await fetch('/api/generate-card', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ role, features, styleAndBg })
+            body: JSON.stringify({ role, features, styleAndBg, jobId })
           });
           const data = await res.json().catch(() => null);
           if (!res.ok || !data || data.ok === false) {
@@ -2266,6 +2293,7 @@
           genError = { code: 'E103', message: 'サーバーに接続できませんでした', detail: err.message };
         }
 
+        stopJobPoll();
         if (genError) {
           showGenerateError(genError);
           return;
@@ -3177,7 +3205,7 @@
             const res = await fetch('/api/regenerate-image', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ prompt })
+              body: JSON.stringify({ prompt, jobId: `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
             });
             const data = await res.json().catch(() => null);
             if (!res.ok || !data || !data.ok || !data.imageDataUrl) {
@@ -3336,7 +3364,7 @@
               const res = await fetch('/api/generate-card', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ role: 'テストロボット', features: '大きなアンテナと丸い目', styleAndBg: '近未来の実験室' })
+                body: JSON.stringify({ role: 'テストロボット', features: '大きなアンテナと丸い目', styleAndBg: '近未来の実験室', jobId: `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
               });
               const data = await res.json().catch(() => ({}));
               const secs = ((Date.now() - started) / 1000).toFixed(1);
@@ -3964,6 +3992,21 @@
             }).join('');
             const cfPct = Math.min(100, Math.round((bp.cloudflare || 0) / 230 * 100));
             usageBox.innerHTML = `<p class="text-[11px] font-bold text-slate-300 mb-1.5">今日の画像生成（API別）</p>${rows}<p class="text-[10px] text-slate-500">Cloudflare無料枠の目安： 約230枚/日 に対して ${bp.cloudflare || 0} 枚（${cfPct}%）・ 毎朝9時にリセット</p>`;
+          }
+          const genWrap = document.getElementById('console-generating');
+          const genList = document.getElementById('console-generating-list');
+          if (genWrap && genList) {
+            const jobs = d.generating || [];
+            genWrap.classList.toggle('hidden', jobs.length === 0);
+            const phaseLabel = (job) => {
+              if (job.phase === 'text') return '📝 文章を作成中（Gemini）';
+              if (job.phase === 'image') return `🖼️ 画像を生成中${job.providerName ? `（${escapeHtml(job.providerName)}）` : ''}`;
+              if (job.phase === 'done') return '✅ 完了';
+              if (job.phase === 'error') return `⚠️ エラー ${escapeHtml(job.errorCode || '')}`;
+              return escapeHtml(job.phase || '');
+            };
+            const kindLabel = { card: 'カード生成', regen: '画像の再生成' };
+            genList.innerHTML = jobs.map((job) => `<div class="flex items-center justify-between gap-2 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2"><span class="font-bold text-slate-100">${kindLabel[job.kind] || '生成'}${job.name ? `：${escapeHtml(job.name)}` : ''}</span><span class="text-cyan-300 font-bold">${phaseLabel(job)}</span><span class="text-slate-400">${job.elapsedSec}秒</span></div>`).join('');
           }
           if (logBox) {
             logBox.innerHTML = (d.log || []).map((e) => `<div><span class="text-slate-500">${escapeHtml(e.at.slice(5, 19).replace('T', ' '))}</span> <span class="text-cyan-300">${escapeHtml(e.kind)}</span> ${escapeHtml(e.detail)}</div>`).join('') || '<div>ログはまだありません</div>';
