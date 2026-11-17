@@ -2227,11 +2227,15 @@
             const jd = await jr.json();
             const job = jd && jd.job;
             if (!job || !forgingTextEl) return;
+            // 待ち順番: 他のブースも同時に作っているときだけ「◯人が作っているよ。あなたは◯番目」を足す
+            const queueNote = (jd.queue && jd.queue.total > 1)
+              ? `（今は${jd.queue.total}人が同時に作っているよ。あなたは${jd.queue.position}番目だよ）`
+              : '';
             if (job.phase === 'text') {
-              forgingTextEl.textContent = 'カードの文章（名前・必殺技・プロフィール）を考えているよ…';
+              forgingTextEl.textContent = `カードの文章（名前・必殺技・プロフィール）を考えているよ…${queueNote}`;
             } else if (job.phase === 'image') {
               const pn = providerShortNames[job.providerKey] || '';
-              forgingTextEl.textContent = pn ? `絵を描いているよ…（${pn}で生成中）` : '絵を描いているよ…';
+              forgingTextEl.textContent = pn ? `絵を描いているよ…（${pn}で生成中）${queueNote}` : `絵を描いているよ…${queueNote}`;
             }
           } catch (_) { /* 状態表示だけなので失敗しても生成は続ける */ }
         }, 1200);

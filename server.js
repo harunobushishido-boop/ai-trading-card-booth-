@@ -1748,8 +1748,16 @@ app.post('/api/regenerate-image', async (req, res) => {
 
 app.get('/api/generation-status', (req, res) => {
   const id = String((req.query && req.query.jobId) || '').slice(0, 64);
-  const job = id ? listGenerationJobs().find((j) => j.id === id) || null : null;
-  res.json({ ok: true, job });
+  const jobs = listGenerationJobs();
+  const job = id ? jobs.find((j) => j.id === id) || null : null;
+  // 待ち順番: このサーバーで生成中のジョブを開始順に数え、自分が何番目か (ブースの待ち表示用)
+  let queue = null;
+  if (job && !job.finishedAt) {
+    const active = jobs.filter((j) => !j.finishedAt).sort((a, b) => a.startedAt - b.startedAt);
+    const idx = active.findIndex((j) => j.id === id);
+    if (idx >= 0) queue = { position: idx + 1, total: active.length };
+  }
+  res.json({ ok: true, job, queue });
 });
 
 app.get('/api/cards', (req, res) => {
