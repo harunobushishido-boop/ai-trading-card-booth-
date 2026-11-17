@@ -444,10 +444,14 @@
             <div class="w-64 md:w-80 rounded-2xl border-2 border-red-500 bg-slate-950/90 overflow-hidden shadow-2xl shadow-red-500/30 flex flex-col items-center justify-center p-6 text-center" style="max-height: 100%; overflow-y: auto;">
               <div class="text-5xl mb-3">⚠️</div>
               <p class="font-display font-black text-sm tracking-widest text-red-400"><ruby>生成<rt>せいせい</rt></ruby>に<ruby>失敗<rt>しっぱい</rt></ruby>しました</p>
-              <p class="text-[11px] text-slate-400 mt-3">エラーコード</p>
-              <p id="error-code" class="font-display font-black text-4xl tracking-widest text-white">E102</p>
+              <p class="text-[11px] text-slate-400 mt-3">エラーコード（タッチで説明）</p>
+              <p id="error-code" class="font-display font-black text-4xl tracking-widest text-white" style="cursor: pointer; text-decoration: underline dotted; text-underline-offset: 6px;" title="タッチで店員さん向けの説明を開く">E102</p>
               <p id="error-message" class="text-xs text-slate-200 mt-2"></p>
               <p id="error-detail" class="text-[10px] text-slate-500 mt-1 break-all"></p>
+              <div id="error-staff-box" class="hidden mt-3 w-full rounded-xl border border-amber-400/60 bg-amber-950/40 p-3 text-left">
+                <p class="text-[11px] font-bold text-amber-300">店員さんへ：エラーの内容</p>
+                <p id="error-staff" class="text-[11px] leading-relaxed text-amber-100 mt-1"></p>
+              </div>
               <button id="btn-error-retry" type="button" class="mt-4 w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 text-white shadow-md transition active:scale-95">もう<ruby>一度<rt>いちど</rt></ruby>ためす</button>
               <button id="btn-error-reset" type="button" class="mt-2 w-full py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><ruby>最初<rt>さいしょ</rt></ruby>からやり直す</button>
             </div>
@@ -2182,6 +2186,18 @@
        * 生成エラーをエラーコード付きで表示する。失敗したときはカードを作らない。
        * E101: カード設定の生成失敗 (Gemini) / E102: 画像生成の失敗 / E103: サーバー接続不可
        */
+      // エラーコードの「内容と対処」を、店員さんにも分かる言葉で伝えるための表
+      const ERROR_STAFF_GUIDE = {
+        E101: 'カードの文章を考えるAIに、すべて接続できませんでした。ネット接続を確認してください。直らない場合は、AIの利用上限に達している可能性があるため、少し時間を置いてからもう一度お試しください。',
+        E102: 'カードの絵を描くAIで、すべて生成に失敗しました。AIの1日の利用上限（Cloudflareは約230枚まで）に達している可能性があります。管理画面の「接続テスト」で状態を確認してください。',
+        E103: 'サーバーに接続できませんでした。Wi-Fiなどのネット接続と、サーバーが動いているかを確認してください。',
+        E104: '画像を作り直すために必要な情報が不足しています。お手数ですが、最初から作り直してください。',
+        E100: '予期しないエラーが発生しました。もう一度お試しいただき、直らない場合は管理画面のログを確認してください。'
+      };
+      const ERROR_SHORT_LABEL = {
+        E101: '文章AIに接続できません', E102: '画像生成に失敗しました', E103: 'サーバーに接続できません',
+        E104: '再生成の情報が不足しています', E100: '予期しないエラーです'
+      };
       function showGenerateError(genError) {
         document.getElementById('stage-placeholder').classList.add('hidden');
         document.getElementById('stage-completed').classList.add('hidden');
@@ -2190,6 +2206,12 @@
         document.getElementById('error-code').textContent = genError.code || 'E100';
         document.getElementById('error-message').textContent = genError.message || '生成に失敗しました';
         document.getElementById('error-detail').textContent = genError.detail || '';
+        document.getElementById('error-staff').textContent = ERROR_STAFF_GUIDE[genError.code] || ERROR_STAFF_GUIDE.E100;
+        // 店員さん向けの説明は、エラーコードをタッチしたときだけ開く (新しいエラーでは閉じた状態から)
+        const staffBox = document.getElementById('error-staff-box');
+        if (staffBox) staffBox.classList.add('hidden');
+        const codeEl = document.getElementById('error-code');
+        if (codeEl) codeEl.onclick = () => { if (staffBox) { staffBox.classList.toggle('hidden'); playSound('pop'); } };
         errEl.classList.remove('hidden');
         errEl.classList.add('flex');
         playSound('pop');
@@ -2227,15 +2249,15 @@
             const jd = await jr.json();
             const job = jd && jd.job;
             if (!job || !forgingTextEl) return;
-            // 待ち順番: 他のブースも同時に作っているときだけ「◯人が作っているよ。あなたは◯番目」を足す
+            // 混んでいるときは待ち順番、自分だけのときは経過時間を表示する
             const queueNote = (jd.queue && jd.queue.total > 1)
-              ? `（今は${jd.queue.total}人が同時に作っているよ。あなたは${jd.queue.position}番目だよ）`
-              : '';
+              ? `（今は${jd.queue.total}人が同時に作っています。あなたは${jd.queue.position}番目です）`
+              : (typeof job.elapsedSec === 'number' ? `（経過時間：${job.elapsedSec}秒）` : '');
             if (job.phase === 'text') {
-              forgingTextEl.textContent = `カードの文章（名前・必殺技・プロフィール）を考えているよ…${queueNote}`;
+              forgingTextEl.textContent = `カードの文章（名前・必殺技・プロフィール）を考えています…${queueNote}`;
             } else if (job.phase === 'image') {
               const pn = providerShortNames[job.providerKey] || '';
-              forgingTextEl.textContent = pn ? `絵を描いているよ…（${pn}で生成中）${queueNote}` : `絵を描いているよ…${queueNote}`;
+              forgingTextEl.textContent = pn ? `絵を描いています…（${pn}で生成中）${queueNote}` : `絵を描いています…${queueNote}`;
             }
           } catch (_) { /* 状態表示だけなので失敗しても生成は続ける */ }
         }, 1200);
@@ -3262,7 +3284,7 @@
             const data = await res.json().catch(() => null);
             if (!res.ok || !data || !data.ok || !data.imageDataUrl) {
               const code = (data && data.errorCode) || 'E102';
-              showToast(`画像の再生成に失敗しました（${code}）${data && data.detail ? ': ' + data.detail : ''}`, 'error');
+              showToast(`画像の再生成に失敗しました（${code}${ERROR_SHORT_LABEL[code] ? '：' + ERROR_SHORT_LABEL[code] : ''}）${data && data.detail ? ': ' + data.detail : ''}`, 'error');
               return;
             }
             card.imageDataUrl = data.imageDataUrl;
@@ -4070,7 +4092,7 @@
               if (job.phase === 'text') return `📝 文章を作成中（${escapeHtml(job.textProvider || 'Gemini')}）`;
               if (job.phase === 'image') return `🖼️ 画像を生成中${job.providerName ? `（${escapeHtml(job.providerName)}）` : ''}`;
               if (job.phase === 'done') return '✅ 完了';
-              if (job.phase === 'error') return `⚠️ エラー ${escapeHtml(job.errorCode || '')}`;
+              if (job.phase === 'error') { const sc = { E101: '文章AIに接続できません', E102: '画像生成に失敗しました', E103: 'サーバーに接続できません', E104: '再生成の情報が不足しています', E100: '予期しないエラーです' }; return `⚠️ エラー ${escapeHtml(job.errorCode || '')}${sc[job.errorCode] ? `（${sc[job.errorCode]}）` : ''}`; }
               return escapeHtml(job.phase || '');
             };
             const kindLabel = { card: 'カード生成', regen: '画像の再生成' };
