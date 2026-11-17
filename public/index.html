@@ -149,6 +149,37 @@
     }
     /* ふりがな: 設定でオフにすると読み仮名だけ隠れる */
     #booth-app:not(.furigana-on) rt, #showcase-app:not(.furigana-on) rt { display: none; }
+    /* スマホなど短い画面でも文字やカードがはみ出さないための調整 */
+    @media (max-width: 1023px) {
+      /* 会話とステージの行の高さを固定配分にし、会話ログだけがスクロールするようにする */
+      #booth-app main { grid-template-rows: minmax(0, 1.02fr) minmax(0, 0.98fr); }
+    }
+    @media (max-height: 700px) {
+      /* 背の低い画面ではプレビューのパラメータ欄を畳んで、枠内に収める */
+      #preview-params { display: none; }
+    }
+    @media (max-height: 500px) {
+      /* 横向きスマホなど極端に背の低い画面では、候補チップを畳んで入力欄を必ず見せる */
+      #chat-input-panel { padding: 6px 8px; }
+      #chat-input-panel > div:first-child { display: none; }
+      #quick-chips { display: none; }
+      #chat-messages { padding: 8px; }
+    }
+    @media (max-width: 700px) {
+      #booth-badge { display: none; }
+    }
+    @media (max-width: 640px) {
+      #btn-open-showcase { flex-shrink: 0; }
+      #btn-open-showcase span { white-space: nowrap; }
+      /* 下部ボタンは2列に並べて、文字がボタンからはみ出さないようにする */
+      #card-action-bar { display: grid; grid-template-columns: 1fr 1fr; }
+      #card-action-bar button { width: 100%; justify-content: center; }
+    }
+    @media (max-height: 500px) {
+      /* 横向きでは下部ボタンを1列に畳んで、カードの表示領域を確保する */
+      #card-action-bar { display: flex; }
+      #card-action-bar button { width: auto; padding: 6px 8px; font-size: 11px; }
+    }
     #booth-app rt, #showcase-app rt { font-size: 0.52em; color: #a5f3fc; letter-spacing: 0.02em; }
     @keyframes notify-pop {
       0% { transform: translateY(-18px) scale(0.92); opacity: 0; }
@@ -205,7 +236,7 @@
             <h1 class="font-display font-black text-sm md:text-base tracking-wider bg-gradient-to-r from-cyan-300 via-white to-fuchsia-300 bg-clip-text text-transparent truncate">
               AI CARD STUDIO
             </h1>
-            <span class="hidden sm:inline-block px-2 py-0.5 text-[10px] font-bold rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40">
+            <span id="booth-badge" class="hidden sm:inline-block px-2 py-0.5 text-[10px] font-bold rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40">
               <ruby>文化祭<rt>ぶんかさい</rt></ruby>特別ブース
             </span>
             <span id="admin-mode-badge" class="hidden px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/25 text-amber-200 border border-amber-400/50"><ruby>管理者<rt>かんりしゃ</rt></ruby>モード中：サンプル作成</span>
@@ -363,8 +394,8 @@
           </div>
 
           <!-- 状態A: 制作中プレビュー (3問回答前) -->
-          <div id="stage-placeholder" class="relative z-10 flex flex-col items-center justify-center text-center p-4 max-w-md">
-            <div class="w-48 h-64 md:w-56 md:h-76 rounded-2xl border-2 border-dashed border-cyan-400/50 bg-slate-900/75 backdrop-blur-sm flex flex-col items-center justify-center p-4 shadow-2xl shadow-cyan-500/10 animate-float">
+          <div id="stage-placeholder" class="relative z-10 h-full w-full flex flex-col items-center justify-center text-center p-4">
+            <div class="border-2 border-dashed border-cyan-400/50 bg-slate-900/75 backdrop-blur-sm flex flex-col items-center justify-center p-4 shadow-2xl shadow-cyan-500/10 animate-float" style="aspect-ratio: 3 / 4; height: min(100%, 17rem); width: auto; max-width: 92%;">
               <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-fuchsia-500/20 border border-cyan-400/40 flex items-center justify-center mb-3">
                 <svg class="w-8 h-8 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                   <rect x="3" y="3" width="18" height="18" rx="3"></rect>
@@ -376,7 +407,7 @@
               <p class="text-xs text-slate-300 leading-relaxed mb-3">MCルミナの3つの質問に答えると、ここに君だけのカードが<ruby>召喚<rt>しょうかん</rt></ruby>されるよ！</p>
               
               <!-- 入力済みパラメータのリアルタイム表示 -->
-              <div class="w-full space-y-1.5 text-left text-[11px]">
+              <div id="preview-params" class="w-full space-y-1.5 text-left text-[11px]">
                 <div class="px-2.5 py-1 rounded-lg bg-slate-950/90 border border-slate-800 flex items-center justify-between gap-2">
                   <span class="text-slate-400 shrink-0">① キャラ:</span>
                   <span id="preview-ans-1" class="text-cyan-300 font-bold truncate">未定</span>
@@ -394,8 +425,8 @@
           </div>
 
           <!-- 状態B: AI生成中ローディング演出 -->
-          <div id="stage-forging" class="hidden relative z-10 flex flex-col items-center justify-center">
-            <div class="relative w-52 h-72 md:w-60 md:h-84 rounded-2xl border-2 border-cyan-400 bg-slate-950/90 overflow-hidden shadow-2xl shadow-cyan-500/40 flex flex-col items-center justify-center p-5 text-center">
+          <div id="stage-forging" class="hidden relative z-10 h-full w-full flex flex-col items-center justify-center">
+            <div class="relative border-2 border-cyan-400 bg-slate-950/90 overflow-hidden shadow-2xl shadow-cyan-500/40 flex flex-col items-center justify-center p-5 text-center" style="aspect-ratio: 13 / 18; height: min(100%, 18rem); width: auto; max-width: 92%;">
               <div class="forging-scanline"></div>
               <div class="w-16 h-16 rounded-full border-4 border-cyan-400 border-t-fuchsia-500 animate-spin mb-4"></div>
               <p class="font-display font-black text-sm tracking-widest text-cyan-300 animate-pulse">SUMMONING...</p>
@@ -407,7 +438,7 @@
 
           <!-- 状態B': 生成エラー (エラーコードを表示し、カードは作らない) -->
           <div id="stage-error" class="hidden relative z-10 flex-col items-center justify-center">
-            <div class="w-64 md:w-80 rounded-2xl border-2 border-red-500 bg-slate-950/90 overflow-hidden shadow-2xl shadow-red-500/30 flex flex-col items-center justify-center p-6 text-center">
+            <div class="w-64 md:w-80 rounded-2xl border-2 border-red-500 bg-slate-950/90 overflow-hidden shadow-2xl shadow-red-500/30 flex flex-col items-center justify-center p-6 text-center" style="max-height: 100%; overflow-y: auto;">
               <div class="text-5xl mb-3">⚠️</div>
               <p class="font-display font-black text-sm tracking-widest text-red-400"><ruby>生成<rt>せいせい</rt></ruby>に<ruby>失敗<rt>しっぱい</rt></ruby>しました</p>
               <p class="text-[11px] text-slate-400 mt-3">エラーコード</p>
@@ -422,9 +453,9 @@
           <!-- 状態C: 完成したトレーディングカード (3Dチルト＆ホログラム) -->
           <div id="stage-completed" class="hidden relative z-10 h-full w-full flex items-center justify-center p-1">
             <div id="tilt-wrapper" class="card-3d-wrapper h-full max-h-full flex items-center justify-center cursor-grab active:cursor-grabbing">
-              <div id="tilt-card" class="card-3d-inner relative rounded-2xl shadow-[0_0_45px_rgba(56,189,248,0.45)] overflow-hidden" style="aspect-ratio: 750 / 1050; height: 100%; max-height: 100%; width: auto;">
+              <div id="tilt-card" class="card-3d-inner relative shadow-[0_0_45px_rgba(56,189,248,0.45)] overflow-hidden" style="aspect-ratio: 750 / 1050; height: 100%; max-height: 100%; width: auto; max-width: 100%;">
                 <!-- 高精細 750x1050 Canvas -->
-                <canvas id="main-card-canvas" width="750" height="1050" class="w-full h-full block rounded-2xl"></canvas>
+                <canvas id="main-card-canvas" width="750" height="1050" class="w-full h-full block"></canvas>
                 <!-- ホログラム反射レイヤー -->
                 <div id="holo-overlay" class="card-holo-overlay"></div>
                 <div id="holo-prism" class="card-holo-prism"></div>
@@ -584,8 +615,8 @@
 
     <div class="flex-1 min-h-0 w-full flex items-center justify-center">
       <div id="modal-tilt-wrapper" class="card-3d-wrapper h-full max-h-[76vh] flex items-center justify-center">
-        <div id="modal-tilt-card" class="card-3d-inner relative rounded-2xl shadow-[0_0_60px_rgba(56,189,248,0.6)] overflow-hidden" style="aspect-ratio: 750 / 1050; height: 100%; max-height: 76vh; width: auto;">
-          <canvas id="modal-card-canvas" width="750" height="1050" class="w-full h-full block rounded-2xl"></canvas>
+        <div id="modal-tilt-card" class="card-3d-inner relative shadow-[0_0_60px_rgba(56,189,248,0.6)] overflow-hidden" style="aspect-ratio: 750 / 1050; height: min(100%, 76vh, 128vw); width: auto;">
+          <canvas id="modal-card-canvas" width="750" height="1050" class="w-full h-full block"></canvas>
           <div id="modal-holo-overlay" class="card-holo-overlay"></div>
           <div id="modal-holo-prism" class="card-holo-prism"></div>
         </div>
@@ -851,7 +882,7 @@
   <!-- 完成通知: カードができたら画像付きで知らせる -->
   <div id="done-notify" class="hidden fixed left-1/2 top-4 z-[70] -translate-x-1/2 cursor-pointer">
     <div class="notify-pop flex items-center gap-3 rounded-2xl border-2 border-amber-300 bg-slate-900/95 py-3 pl-3 pr-5 shadow-2xl shadow-amber-500/30 backdrop-blur-md">
-      <img id="done-notify-img" class="h-20 w-14 rounded-lg border border-white/25 object-cover" alt="できたカード">
+      <img id="done-notify-img" class="h-20 w-14 border border-white/25 object-cover" alt="できたカード">
       <div class="min-w-0">
         <p class="font-display text-sm font-black tracking-wider text-amber-300">🎉 カードができたよ！</p>
         <p id="done-notify-name" class="mt-0.5 truncate text-base font-bold text-white"></p>
@@ -1552,10 +1583,10 @@
           } catch (_) { /* 読めなければ通常の描画にフォールバック */ }
         }
 
-        // 1. 外枠ベース（角丸カードフレーム）
+        // 1. 外枠ベース（四角いカードフレーム）
         ctx.save();
         ctx.beginPath();
-        ctx.roundRect(0, 0, W, H, 36);
+        ctx.roundRect(0, 0, W, H, 0);
         ctx.clip();
 
         // メタリック＆ネオン外枠グラデーション
@@ -1577,7 +1608,7 @@
         // 内側ダークカードボディ
         ctx.fillStyle = '#070b19';
         ctx.beginPath();
-        ctx.roundRect(22, 22, W - 44, H - 44, 24);
+        ctx.roundRect(22, 22, W - 44, H - 44, 0);
         ctx.fill();
 
         // 背景の微細テクスチャパターン
@@ -1638,7 +1669,7 @@
         // フレーム外枠光彩
         ctx.save();
         ctx.beginPath();
-        ctx.roundRect(artX, artY, artW, artH, 16);
+        ctx.roundRect(artX, artY, artW, artH, 0);
         ctx.clip();
 
         if (card.imageDataUrl) {
@@ -1663,7 +1694,7 @@
         ctx.strokeStyle = theme.primary;
         ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.roundRect(artX, artY, artW, artH, 16);
+        ctx.roundRect(artX, artY, artW, artH, 0);
         ctx.stroke();
 
         // 4. ミドルステータスバー（英単語バッジ & カードナンバー）
@@ -2847,7 +2878,7 @@
               itemEl.className = 'flex flex-col items-center shrink-0 group cursor-pointer select-none transition-transform duration-300 hover:scale-105';
 
               const cardFrame = document.createElement('div');
-              cardFrame.className = 'relative rounded-2xl overflow-hidden shadow-2xl border border-white/20';
+              cardFrame.className = 'relative overflow-hidden shadow-2xl border border-white/20';
               cardFrame.style.height = 'min(33vh, calc(50vh - 118px))';
               cardFrame.style.aspectRatio = '750 / 1050';
 
@@ -3191,10 +3222,10 @@
           showToast(state.soundEnabled ? '効果音をオンにしました' : '効果音をミュートにしました', 'info');
         });
 
-        // 外部展示モニターを別ウィンドウで開く
+        // 展示モニターを同じタブで開く
         document.getElementById('btn-open-showcase').addEventListener('click', () => {
           playSound('pop');
-          window.open(`${window.location.pathname}?mode=kaiten`, 'ai_card_showcase', 'width=1280,height=720');
+          window.location.href = `${window.location.pathname}?mode=kaiten`;
         });
 
         // 全画面表示ボタン
@@ -3596,7 +3627,7 @@
             const img = document.createElement('img');
             img.src = card.imageDataUrl || '';
             img.alt = card.name || '';
-            img.className = 'w-full rounded-lg border border-white/10 object-cover';
+            img.className = 'w-full border border-white/10 object-cover';
             img.style.aspectRatio = '750 / 1050';
             const meta = document.createElement('div');
             meta.className = 'min-w-0';
