@@ -404,7 +404,7 @@
 
           <!-- 状態A: 制作中プレビュー (3問回答前) -->
           <div id="stage-placeholder" class="relative z-10 h-full w-full flex flex-col items-center justify-center text-center p-4">
-            <div class="border-2 border-dashed border-cyan-400/50 bg-slate-900/75 backdrop-blur-sm flex flex-col items-center justify-center p-4 shadow-2xl shadow-cyan-500/10 animate-float" style="aspect-ratio: 3 / 4; height: min(100%, 17rem); width: auto; max-width: 92%;">
+            <div class="border-2 border-dashed border-cyan-400/50 bg-slate-900/75 backdrop-blur-sm flex flex-col items-center justify-center p-4 shadow-2xl shadow-cyan-500/10 animate-float" style="aspect-ratio: 3 / 4; height: min(100%, 17rem); width: auto; max-width: 92%; border-radius: 4.8% / 3.6%;">
               <div class="w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500/20 to-fuchsia-500/20 border border-cyan-400/40 flex items-center justify-center mb-3">
                 <svg class="w-8 h-8 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
                   <rect x="3" y="3" width="18" height="18" rx="3"></rect>
@@ -435,7 +435,7 @@
 
           <!-- 状態B: AI生成中ローディング演出 -->
           <div id="stage-forging" class="hidden relative z-10 h-full w-full flex flex-col items-center justify-center">
-            <div class="relative border-2 border-cyan-400 bg-slate-950/90 overflow-hidden shadow-2xl shadow-cyan-500/40 flex flex-col items-center justify-center p-5 text-center" style="aspect-ratio: 13 / 18; height: min(100%, 18rem); width: auto; max-width: 92%;">
+            <div class="relative border-2 border-cyan-400 bg-slate-950/90 overflow-hidden shadow-2xl shadow-cyan-500/40 flex flex-col items-center justify-center p-5 text-center" style="aspect-ratio: 13 / 18; height: min(100%, 18rem); width: auto; max-width: 92%; border-radius: 4.8% / 3.43%;">
               <div class="forging-scanline"></div>
               <div class="w-16 h-16 rounded-full border-4 border-cyan-400 border-t-fuchsia-500 animate-spin mb-4"></div>
               <p class="font-display font-black text-sm tracking-widest text-cyan-300 animate-pulse">SUMMONING...</p>
@@ -555,7 +555,6 @@
     <main class="flex-1 min-h-0 relative flex flex-col justify-center overflow-hidden">
       <!-- 背景スポットライト＆フロアライン -->
       <div class="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-cyan-950/35 via-indigo-950/15 to-transparent pointer-events-none"></div>
-      <div class="absolute inset-x-0 bottom-12 h-px bg-gradient-to-r from-transparent via-cyan-400/60 to-transparent pointer-events-none"></div>
 
       <!-- 展示カード0枚時のエンプティ表示 -->
       <div id="showcase-empty" class="hidden flex-col items-center justify-center text-center p-8 z-10">
