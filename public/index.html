@@ -2670,8 +2670,16 @@
 
         if (state.serverAvailable) {
           try {
-            const res = await fetch('/api/cards');
+            const res = await fetch('/api/cards', {
+              headers: state.cardsEtag ? { 'If-None-Match': state.cardsEtag } : {},
+            });
+            if (res.status === 304) {
+              // カード一覧に変更なし: 大きなJSONを受け取らず、今の表示を維持する
+              await refreshShowcaseSettings();
+              return;
+            }
             if (res.ok) {
+              state.cardsEtag = res.headers.get('etag') || null;
               const data = await res.json();
               if (Array.isArray(data.cards)) {
                 fetchedCards = data.cards;
@@ -3548,11 +3556,16 @@
         let consoleFilter = 'all';
         let consoleSearch = '';
         let consoleSort = 'new';
+        let consoleCardsEtag = null;
         async function loadConsoleCards() {
           const grid = document.getElementById('console-card-grid');
           if (!grid) return;
           try {
-            const res = await fetch('/api/cards');
+            const res = await fetch('/api/cards', {
+              headers: consoleCardsEtag ? { 'If-None-Match': consoleCardsEtag } : {},
+            });
+            if (res.status === 304) return; // 変更なし: 今の表示のまま
+            consoleCardsEtag = res.headers.get('etag') || null;
             const data = await res.json();
             consoleCards = Array.isArray(data.cards) ? data.cards : [];
           } catch (_) {

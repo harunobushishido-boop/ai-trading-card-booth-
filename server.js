@@ -255,22 +255,93 @@ let fbIndexTimer = null;
 let fbSettingsRestoreDone = false;
 let fbSettingsTimer = null;
 
-// ふりがなエンジン: kuroshiro + kuromoji をサーバー内蔵で実行する。
-// 外部API・キー登録は一切不要。
-const KuroshiroModule = require('kuroshiro');
-const Kuroshiro = KuroshiroModule.default || KuroshiroModule;
-const KuromojiAnalyzer = require('kuroshiro-analyzer-kuromoji');
-const kuroshiro = new Kuroshiro();
+// ふりがなエンジン: kuroshiro + kuromoji を「子プロセス」で実行する。
+// 外部API・キー登録は一切不要。辞書は約340MBのメモリを使うため、本体に常駐させると
+// 512MB制限のサーバーで起動直後から上限際際になり、生成のたびに落ちて502になる。
+// 子プロセス (furigana-worker.js) は最初の利用時に起動し、FURIGANA_IDLE_MS の間
+// 使われなければ終了してメモリをOSへ返す。本体は約75MBで動き続ける。
+const { fork } = require('child_process');
+const FURIGANA_IDLE_MS = Number(process.env.FURIGANA_IDLE_MS || 120000);
+let furiganaWorker = null;
 let furiganaReady = false;
-const furiganaInitPromise = kuroshiro
-  .init(new KuromojiAnalyzer())
-  .then(() => {
-    furiganaReady = true;
-    console.log('furigana analyzer ready');
-  })
-  .catch((err) => {
-    console.error('furigana analyzer init failed:', err.message);
+let furiganaStartPromise = null;
+let furiganaPending = new Map();
+let furiganaSeq = 0;
+let furiganaIdleTimer = null;
+
+function scheduleFuriganaIdleKill() {
+  if (furiganaIdleTimer) clearTimeout(furiganaIdleTimer);
+  if (FURIGANA_IDLE_MS > 0) {
+    furiganaIdleTimer = setTimeout(() => stopFuriganaWorker('idle'), FURIGANA_IDLE_MS);
+    if (furiganaIdleTimer.unref) furiganaIdleTimer.unref();
+  }
+}
+function stopFuriganaWorker(reason) {
+  if (furiganaIdleTimer) { clearTimeout(furiganaIdleTimer); furiganaIdleTimer = null; }
+  if (!furiganaWorker) return;
+  const w = furiganaWorker;
+  furiganaWorker = null;
+  furiganaReady = false;
+  furiganaStartPromise = null;
+  for (const p of furiganaPending.values()) p.reject(new Error('furigana worker stopped'));
+  furiganaPending.clear();
+  try { w.kill('SIGTERM'); } catch (_) { /* 既に終了している */ }
+  console.log(`furigana worker stopped (${reason})`);
+}
+function ensureFuriganaWorker() {
+  scheduleFuriganaIdleKill();
+  if (furiganaWorker && furiganaReady) return Promise.resolve();
+  if (furiganaStartPromise) return furiganaStartPromise;
+  furiganaStartPromise = new Promise((resolve, reject) => {
+    const w = fork(path.join(__dirname, 'furigana-worker.js'), [], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    furiganaWorker = w;
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) { settled = true; reject(new Error('furigana worker init timeout')); }
+    }, 30000);
+    w.on('message', (msg) => {
+      if (!msg) return;
+      if (msg.type === 'ready') {
+        furiganaReady = true;
+        console.log('furigana worker ready');
+        if (!settled) { settled = true; clearTimeout(timer); resolve(); }
+      } else if (msg.type === 'result') {
+        const p = furiganaPending.get(msg.id);
+        if (p) {
+          furiganaPending.delete(msg.id);
+          if (msg.error) p.reject(new Error(msg.error)); else p.resolve(msg.html);
+        }
+      }
+    });
+    w.on('exit', (code) => {
+      if (furiganaWorker === w) { furiganaWorker = null; furiganaReady = false; furiganaStartPromise = null; }
+      for (const p of furiganaPending.values()) p.reject(new Error('furigana worker exited'));
+      furiganaPending.clear();
+      if (!settled) { settled = true; clearTimeout(timer); reject(new Error(`furigana worker exited (${code})`)); }
+    });
+    w.on('error', (err) => {
+      if (!settled) { settled = true; clearTimeout(timer); reject(err); }
+    });
   });
+  // 起動に失敗したら次回のリクエストで再試行できるよう、状態を戻す
+  furiganaStartPromise.catch(() => { stopFuriganaWorker('start-failed'); });
+  return furiganaStartPromise;
+}
+async function convertToFuriganaHtml(text) {
+  await ensureFuriganaWorker();
+  if (!furiganaWorker || !furiganaReady) throw new Error('furigana worker not ready');
+  scheduleFuriganaIdleKill();
+  const id = ++furiganaSeq;
+  return new Promise((resolve, reject) => {
+    furiganaPending.set(id, { resolve, reject });
+    try {
+      furiganaWorker.send({ type: 'convert', id, text: String(text || '') });
+    } catch (err) {
+      furiganaPending.delete(id);
+      reject(err);
+    }
+  });
+}
 
 const DATA_FILE = '/tmp/cards.json';
 const IMAGE_DIR = '/tmp/card-images';
@@ -387,7 +458,9 @@ function loadCards() {
   return samples;
 }
 
+let cardsVersion = 0;
 function saveCards(cards) {
+  cardsVersion += 1; // /api/cards の ETag 用。変わったときだけ一覧を送り直す
   try {
     fs.writeFileSync(DATA_FILE, JSON.stringify(cards, null, 2), 'utf8');
   } catch (err) {
@@ -1602,7 +1675,15 @@ app.get('/api/generation-status', (req, res) => {
 });
 
 app.get('/api/cards', (req, res) => {
-  res.json({ cards });
+  // 展示は3秒ごとに一覧を取りに来る。カード画像は1枚ごとに大きいため、
+  // 変わっていないときは 304 で返し、巨大なJSONの生成・送信を丸ごと省く
+  // (メモリとCPUの節約。512MB制限のサーバーで特に効く)。
+  // また image と imageDataUrl は同じ中身の重複なので、一覧では imageDataUrl だけ送る。
+  const etag = `"cards-${cardsVersion}"`;
+  res.set('ETag', etag);
+  res.set('Cache-Control', 'no-cache');
+  if (req.headers['if-none-match'] === etag) return res.status(304).end();
+  res.json({ cards: cards.map((c) => ({ ...c, image: undefined })) });
 });
 
 app.post('/api/cards', async (req, res) => {
@@ -1689,20 +1770,11 @@ app.post('/api/cards/remove', async (req, res) => {
 // ふりがな付与: 内蔵の形態素解析 (kuroshiro + kuromoji) で任意テキストにルビHTMLを付けて返す。
 // クライアント側の辞書でカバーできない生成カード名などに使う。結果はメモリキャッシュ。
 const furiganaCache = new Map();
-function escapeHtmlServer(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-}
-async function convertToFuriganaHtml(text) {
-  await furiganaInitPromise;
-  if (!furiganaReady) throw new Error('furigana analyzer not ready');
-  // kuroshiro は HTML をそのまま通すので、先にエスケープしてから変換する
-  const escaped = escapeHtmlServer(text);
-  return kuroshiro.convert(escaped, { to: 'hiragana', mode: 'furigana' });
-}
 app.post('/api/furigana', async (req, res) => {
-  await furiganaInitPromise;
-  if (!furiganaReady) {
-    return res.status(503).json({ error: 'furigana analyzer not ready' });
+  try {
+    await ensureFuriganaWorker();
+  } catch (err) {
+    return res.status(503).json({ error: 'furigana analyzer not ready', detail: err.message.slice(0, 160) });
   }
   const body = req.body || {};
   const texts = (Array.isArray(body.texts) ? body.texts : [body.text])
