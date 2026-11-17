@@ -2815,7 +2815,6 @@
         const cardH = sizeFor(56);
         const cardW = Math.round(cardH * 750 / 1050);
         const smallLabel = cardW < 150;
-        const fitOneLine = smallLabel || window.innerWidth < 1024; // スマホ幅では名前を必ず1行にする
         const SPEED_PX_PER_SEC = 33.5 * showcaseSpeedMultiplier(state.showcaseSettings && state.showcaseSettings.speed); // 管理画面の速さスライダーを反映
 
         async function buildLane(track, laneCards, targetCount) {
@@ -2847,6 +2846,7 @@
               // 枠には輪郭も角丸も付けない (付けるとカード本体の角丸と二重になり、余計に丸く見える)。
               // 影のカーブだけ、カード本体の角丸 (36px @ 750幅) と同じ半径にして形に沿わせる
               cardFrame.style.borderRadius = `${Math.max(2, Math.round(cardW * 36 / 750))}px`;
+              cardFrame.style.flexShrink = '0';
 
               const canvas = document.createElement('canvas');
               canvas.width = 750;
@@ -2867,11 +2867,12 @@
               pedestal.style.width = `${cardW}px`;
               pedestal.style.marginTop = smallLabel ? '6px' : '12px';
               pedestal.style.padding = smallLabel ? '4px 6px' : '6px 12px';
+              // 台座の高さは全カード同じ (名前は必ず1行・共通フォントサイズ)
+              pedestal.style.height = `${(smallLabel ? 8 : 12) + Math.ceil(nameFontPx * 1.3) + 4}px`;
+              pedestal.style.flexShrink = '0';
               pedestal.innerHTML = `
-                <div class="font-bold text-white w-full max-w-full flex items-start justify-center" style="font-size: ${smallLabel ? 10 : 13}px; line-height: 1.3;">
-                  ${fitOneLine
-                    ? `<span class="sc-name-fit" style="display: block; width: 100%; text-align: center; white-space: nowrap; overflow: hidden;">${annotateFurigana(escapeHtml(card.name))}</span>`
-                    : `<span style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all;">${annotateFurigana(escapeHtml(card.name))}</span>`}
+                <div class="font-bold text-white w-full max-w-full flex items-start justify-center" style="font-size: ${nameFontPx}px; line-height: 1.3;">
+                  <span class="sc-name-fit" style="display: block; width: 100%; text-align: center; white-space: nowrap; overflow: hidden;">${annotateFurigana(escapeHtml(card.name))}</span>
                 </div>
               `;
 
@@ -2911,22 +2912,14 @@
             await appendSequence();
           }
 
-          // スマホ幅ではカード名を絶対に1行に収める: フォント縮小で入りきらなければ横に詰める
-          if (fitOneLine) {
-            track.querySelectorAll('.sc-name-fit').forEach((span) => {
-              let fs = smallLabel ? 10 : 13;
-              span.style.fontSize = `${fs}px`;
-              while (span.scrollWidth > span.clientWidth + 1 && fs > 5) {
-                fs -= 0.5;
-                span.style.fontSize = `${fs}px`;
-              }
-              if (span.scrollWidth > span.clientWidth + 1) {
-                const ratio = Math.max(0.65, span.clientWidth / span.scrollWidth);
-                span.style.transform = `scaleX(${ratio})`;
-                span.style.transformOrigin = 'center';
-              }
-            });
-          }
+          // 念のため: それでも溢れる名前だけ横に詰める (文字サイズは全カード共通のまま)
+          track.querySelectorAll('.sc-name-fit').forEach((span) => {
+            if (span.scrollWidth > span.clientWidth + 1) {
+              const ratio = Math.max(0.5, span.clientWidth / span.scrollWidth);
+              span.style.transform = `scaleX(${ratio})`;
+              span.style.transformOrigin = 'center';
+            }
+          });
 
           // ループの移動量 (1周分の実測幅) を測って返す。適用は上下まとめて行う
           let shift = 0;
@@ -2936,6 +2929,26 @@
             shift = nextSetFirst.offsetLeft - first.offsetLeft;
           }
           return shift;
+        }
+
+        // 名前の文字サイズは全カード共通: 最も長い名前が台座に1行で入る大きさを実測で決める
+        let nameFontPx = smallLabel ? 10 : 13;
+        {
+          const allShown = [...topCards, ...bottomCards];
+          if (allShown.length > 0) {
+            const measurer = document.createElement('span');
+            measurer.style.cssText = `position: absolute; visibility: hidden; white-space: nowrap; font-weight: 700; font-size: ${nameFontPx}px; line-height: 1.3;`;
+            (document.getElementById('showcase-app') || document.body).appendChild(measurer);
+            const innerW = Math.max(20, cardW - (smallLabel ? 12 : 24) - 2);
+            const baseFs = nameFontPx; // 実測幅は基準サイズでの値。縮小率は毎回ここから計算する
+            for (const c of allShown) {
+              measurer.innerHTML = annotateFurigana(escapeHtml(c.name || ''));
+              const w = measurer.offsetWidth;
+              if (w > innerW && w > 0) nameFontPx = Math.min(nameFontPx, (baseFs * innerW) / w);
+            }
+            measurer.remove();
+            nameFontPx = Math.max(4.5, Math.floor(nameFontPx * 10) / 10);
+          }
         }
 
         const targetCount = Math.max(topCards.length, bottomCards.length);
