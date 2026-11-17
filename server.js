@@ -148,8 +148,9 @@ function applySettingsPayload(saved) {
   if (saved.showcase) {
     runtimeSettings.showcase = sanitizeShowcase(saved.showcase, runtimeSettings.showcase);
   }
-  if (Number.isFinite(saved.forceReloadAt)) forceReloadAt = saved.forceReloadAt;
-  if (saved.announce && typeof saved.announce.text === 'string' && Number.isFinite(saved.announce.at)) announce = { text: saved.announce.text.slice(0, 80), at: saved.announce.at };
+  if (Number.isFinite(saved.forceReloadAt) && saved.forceReloadAt > forceReloadAt) forceReloadAt = saved.forceReloadAt;
+  // お知らせは新しいものだけ取り込む (古い設定で新しいお知らせを上書きしない)
+  if (saved.announce && typeof saved.announce.text === 'string' && Number.isFinite(saved.announce.at) && saved.announce.at > announce.at) announce = { text: saved.announce.text.slice(0, 80), at: saved.announce.at };
   if (Number.isFinite(saved.updatedAt)) settingsUpdatedAt = Math.max(settingsUpdatedAt, saved.updatedAt);
 }
 try {
@@ -248,6 +249,7 @@ const HAS_FILEBASE = Boolean(FB_ACCESS_KEY && FB_SECRET_KEY && FB_BUCKET);
 // カード一覧のメタデータを Filebase に保存する際のキー。再起動時にここから復元する
 const FB_INDEX_KEY = 'index/cards.json';
 const FB_SETTINGS_KEY = 'index/settings.json';
+const FB_ANNOUNCE_KEY = 'index/announce.json';
 const FB_META_PREFIX = 'meta/';
 // 同じリポジトリから複数のサーバーを立てる場合の識別名 (任意。管理画面の表示用)
 const NODE_ID = process.env.BOOTH_NODE_ID || '';
@@ -1102,6 +1104,13 @@ async function restoreSettingsFromFilebase() {
     } else {
       logAdmin('filebase-settings-restore', '保存された設定はありませんでした');
     }
+    const abuf = await filebaseGetObject(FB_ANNOUNCE_KEY);
+    if (abuf) {
+      try {
+        const a = JSON.parse(abuf.toString('utf8'));
+        if (a && typeof a.text === 'string' && Number.isFinite(a.at) && a.at > announce.at) announce = { text: a.text.slice(0, 80), at: a.at };
+      } catch (_) { /* 壊れたお知らせは無視 */ }
+    }
   } catch (err) {
     logAdmin('filebase-settings-restore-error', err.message);
   } finally {
@@ -1276,6 +1285,20 @@ async function peerSyncOnce() {
             logAdmin('peer-settings', '他のサーバーの設定を取り込みました');
           }
         } catch (_) { /* 壊れた設定は無視 */ }
+      }
+    }
+    // お知らせ: 専用オブジェクトから単調に取り込む (どのサーバーで設定変更があっても消えない)
+    if (fbSettingsRestoreDone) {
+      const abuf = await filebaseGetObject(FB_ANNOUNCE_KEY);
+      if (abuf) {
+        try {
+          const a = JSON.parse(abuf.toString('utf8'));
+          if (a && typeof a.text === 'string' && Number.isFinite(a.at) && a.at > announce.at) {
+            announce = { text: a.text.slice(0, 80), at: a.at };
+            persistRuntimeSettingsToTmp();
+            logAdmin('peer-announce', `他のサーバーのお知らせを取り込み: ${a.text}`);
+          }
+        } catch (_) { /* 壊れたお知らせは無視 */ }
       }
     }
     if (!fbRestoreDone) return;
@@ -2022,11 +2045,16 @@ app.post('/api/admin/device-command', (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/admin/announce', (req, res) => {
+app.post('/api/admin/announce', async (req, res) => {
   const text = String((req.body && req.body.text) || '').slice(0, 80);
   if (!text) return res.status(400).json({ ok: false, error: 'text required' });
   announce = { text, at: Date.now() };
   saveRuntimeSettings();
+  // お知らせ専用オブジェクトにも即時保存する (設定の同期レースで他のサーバーから消されないため)
+  if (HAS_FILEBASE) {
+    try { await filebasePutWithRetry(FB_ANNOUNCE_KEY, Buffer.from(JSON.stringify(announce), 'utf8'), 'application/json'); }
+    catch (err) { logAdmin('announce-filebase-error', err.message); }
+  }
   logAdmin('admin', `announce: ${text}`);
   res.json({ ok: true, announce });
 });
@@ -2071,6 +2099,7 @@ app.get('/api/admin/status', (req, res) => {
     showcase: runtimeSettings.showcase,
     furigana: runtimeSettings.furigana,
     wakeLock: runtimeSettings.wakeLock,
+    announce,
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
     cardCount: cards.length,
     cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl).length,

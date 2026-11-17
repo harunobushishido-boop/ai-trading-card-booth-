@@ -4030,6 +4030,7 @@
             adminRow('Filebase（カード保存）', d.hasFilebase, d.hasFilebase ? `バケット: ${d.filebaseBucket}` : 'FILEBASE 系の環境変数が未設定（保存はサーバー内のみ）'),
             adminRow('保存できているカード', d.cardsWithFilebaseUrl > 0, `全${d.cardCount}枚中 ${d.cardsWithFilebaseUrl}枚にFilebaseのURLあり`),
             adminRow('画像プロバイダー', null, d.imageProvider),
+            adminRow('現在のお知らせ', Boolean(d.announce && d.announce.text), d.announce && d.announce.text ? `「${d.announce.text}」（${Math.max(0, Math.round((Date.now() - d.announce.at) / 60000))}分前に送信）` : 'まだ送られていません'),
           ].join('');
           const kpiBox = document.getElementById('console-kpis');
           if (kpiBox && d.stats) {
