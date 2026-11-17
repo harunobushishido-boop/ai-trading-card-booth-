@@ -377,42 +377,8 @@ function sampleImage(emoji, from, to, label) {
 }
 
 function sampleCards() {
-  const now = Date.now();
-  const list = [
-    {
-      id: 'sample-1',
-      name: 'ニャン・マジック',
-      rarity: 3,
-      specialMove: '肉球スターダスト',
-      profile: '魔法学校の優等生。眠いときほど強い魔法が使える不思議な猫。',
-      badge: 'MAGIC',
-      role: '猫の魔法使い',
-      features: '星柄のマントと大きな帽子',
-      styleAndBg: '日本のアニメ風で夜の森',
-      sample: true,
-      image: sampleImage('🐱', '#312e81', '#7c3aed', 'SAMPLE'),
-      createdAt: now - 3000,
-    },
-    {
-      id: 'sample-3',
-      name: 'ドラゴン王アズライト',
-      rarity: 5,
-      specialMove: '伝説のブレス・ノヴァ',
-      profile: '千年生きる蒼き龍。怒ると空の色まで変わるという伝説を持つ。',
-      badge: 'LEGEND',
-      role: '伝説のドラゴン',
-      features: '蒼い鱗と水晶の角',
-      styleAndBg: 'ファンタジー絵画風で雲の上の宮殿',
-      sample: true,
-      image: sampleImage('🐉', '#7f1d1d', '#b45309', 'SAMPLE'),
-      createdAt: now - 1000,
-    },
-  ];
-  return list.map((c, i) => ({
-    ...c,
-    cardNumber: String(i + 1).padStart(3, '0'),
-    imageDataUrl: c.image,
-  }));
+  // 内蔵サンプルは廃止 (はるの指示): 最初は空で、お客さんのカードだけが並ぶ
+  return [];
 }
 
 /* ------------------------------- ファイル保存 ------------------------------- */
