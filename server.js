@@ -377,8 +377,57 @@ function sampleImage(emoji, from, to, label) {
 }
 
 function sampleCards() {
-  // 内蔵サンプルは廃止 (はるの指示): 最初は空で、お客さんのカードだけが並ぶ
-  return [];
+  // 初期サンプル3枚 (はるの指示で復活)。サンプルは Filebase には保存しない
+  const now = Date.now();
+  const list = [
+    {
+      id: 'sample-1',
+      name: 'ニャン・マジック',
+      rarity: 3,
+      specialMove: '肉球スターダスト',
+      profile: '魔法学校の優等生。眠いときほど強い魔法が使える不思議な猫。',
+      badge: 'MAGIC',
+      role: '猫の魔法使い',
+      features: '星柄のマントと大きな帽子',
+      styleAndBg: '日本のアニメ風で夜の森',
+      sample: true,
+      image: sampleImage('🐱', '#312e81', '#7c3aed', 'SAMPLE'),
+      createdAt: now - 3000,
+    },
+    {
+      id: 'sample-2',
+      name: 'サイバーサムライ・ゼロ',
+      rarity: 4,
+      specialMove: '電光一閃スラッシュ',
+      profile: '未来都市から来た侍ロボ。義理と人情はプログラム済み。',
+      badge: 'CYBER',
+      role: 'サイボーグの侍',
+      features: '光る刀と桜のエンブレム',
+      styleAndBg: 'サイバーパンク風でネオン都市',
+      sample: true,
+      image: sampleImage('🤖', '#0f172a', '#0369a1', 'SAMPLE'),
+      createdAt: now - 2000,
+    },
+    {
+      id: 'sample-3',
+      name: 'ドラゴン王アズライト',
+      rarity: 5,
+      specialMove: '伝説のブレス・ノヴァ',
+      profile: '千年生きる蒼き龍。怒ると空の色まで変わるという伝説を持つ。',
+      badge: 'LEGEND',
+      role: '伝説のドラゴン',
+      features: '蒼い鱗と水晶の角',
+      styleAndBg: 'ファンタジー絵画風で雲の上の宮殿',
+      sample: true,
+      image: sampleImage('🐉', '#7f1d1d', '#b45309', 'SAMPLE'),
+      createdAt: now - 1000,
+    },
+  ];
+  return list.map((c, i) => ({
+    ...c,
+    cardNumber: String(i + 1).padStart(3, '0'),
+    imageDataUrl: c.image,
+  }));
 }
 
 /* ------------------------------- ファイル保存 ------------------------------- */
@@ -1017,7 +1066,7 @@ function scheduleFilebaseIndexSync() {
 
 async function syncFilebaseIndexNow() {
   if (!HAS_FILEBASE || !fbRestoreDone) return;
-  const meta = cards.map((c) => {
+  const meta = cards.filter((c) => !c.sample).map((c) => {
     const copy = { ...c };
     delete copy.image;
     delete copy.imageDataUrl;
@@ -1191,6 +1240,7 @@ function cardMetaPayload(card) {
 
 async function writeCardMeta(card) {
   if (!HAS_FILEBASE || !fbRestoreDone || !card || !card.id) return;
+  if (card.sample) return; // サンプルは Filebase に保存しない
   card.metaUpdatedAt = Date.now();
   pendingMetaWrites.set(card.id, Date.now());
   try {
@@ -1812,12 +1862,15 @@ app.post('/api/cards/image', async (req, res) => {
   if (!card) return res.status(404).json({ error: 'card not found' });
   const parsed = dataUrlToBuffer(req.body && req.body.png);
   if (!parsed) return res.status(400).json({ error: 'png data url required' });
+  if (card.sample) {
+    // サンプルは Filebase に保存しない (サーバーのメモリ内だけ)
+    return res.json({ ok: true, storage: 'server-tmp', url: null, note: 'sample cards are not stored in Filebase' });
+  }
   if (!HAS_FILEBASE) {
     return res.json({ ok: true, storage: 'server-tmp', url: null, note: 'FILEBASE env vars are not set' });
   }
   try {
-    // サンプルは通常カードと分けて samples/ フォルダに保存する
-    const key = `${card.sample ? 'samples' : 'cards'}/${card.id}-card.png`;
+    const key = `cards/${card.id}-card.png`;
     await filebasePutWithRetry(key, parsed.buffer, 'image/png');
     card.filebaseCardKey = key;
     card.filebaseCardUrl = filebasePresignedGetUrl(key);

@@ -594,8 +594,8 @@
             NEW LEGEND ARRIVED!
           </h2>
         </div>
-        <div class="relative overflow-hidden shadow-[0_0_70px_rgba(244,114,182,0.85)] border-2 border-amber-300" style="height: 62vh; aspect-ratio: 750 / 1050; border-radius: 4.8% / 3.43%;">
-          <canvas id="new-arrival-canvas" width="750" height="1050" class="w-full h-full block"></canvas>
+        <div class="relative" style="height: 62vh; aspect-ratio: 750 / 1050;">
+          <canvas id="new-arrival-canvas" width="750" height="1050" class="w-full h-full block" style="filter: drop-shadow(0 0 34px rgba(244,114,182,0.85));"></canvas>
         </div>
         <p id="new-arrival-caption" class="mt-4 text-base md:text-xl font-bold text-white"></p>
       </div>
@@ -2609,10 +2609,16 @@
       function handleAnnounce(data) {
         if (isAdminMode || isEmbed) return;
         if (!data || !data.announce || typeof data.announce.at !== 'number') return;
-        if (state.announceSeenAt < 0) { state.announceSeenAt = data.announce.at; return; }
-        if (data.announce.at > state.announceSeenAt) {
-          state.announceSeenAt = data.announce.at;
-          if (data.announce.text) showAnnounceBanner(data.announce.text);
+        const at = data.announce.at;
+        if (at <= state.announceSeenAt) return;
+        state.announceSeenAt = at;
+        if (!at || !data.announce.text) return;
+        // 送られてから10分以内のお知らせは、ページを開いた後・開き直した後でも1回だけ出す
+        // (以前は「ページを開いた時点のお知らせ」が基準になり、再読み込みすると二度と出なかった)
+        const shownAt = Number(sessionStorage.getItem('booth-announce-shown') || 0);
+        if (at > shownAt && (Date.now() - at) < 10 * 60 * 1000) {
+          sessionStorage.setItem('booth-announce-shown', String(at));
+          showAnnounceBanner(data.announce.text);
         }
       }
 
@@ -2859,11 +2865,12 @@
               itemEl.className = 'flex flex-col items-center shrink-0 group cursor-pointer select-none transition-transform duration-300 hover:scale-105';
 
               const cardFrame = document.createElement('div');
-              cardFrame.className = 'relative overflow-hidden shadow-2xl border border-white/20';
+              cardFrame.className = 'relative shadow-2xl';
               cardFrame.style.height = `${cardH}px`;
               cardFrame.style.aspectRatio = '750 / 1050';
-              // 枠の角丸はカード本体と同じ割合にし、展示で余計に丸く見えないようにする
-              cardFrame.style.borderRadius = '4.8% / 3.43%';
+              // 枠には輪郭も角丸も付けない (付けるとカード本体の角丸と二重になり、余計に丸く見える)。
+              // 影のカーブだけ、カード本体の角丸 (36px @ 750幅) と同じ半径にして形に沿わせる
+              cardFrame.style.borderRadius = `${Math.max(2, Math.round(cardW * 36 / 750))}px`;
 
               const canvas = document.createElement('canvas');
               canvas.width = 750;
@@ -2871,9 +2878,13 @@
               canvas.className = 'w-full h-full block';
               cardFrame.appendChild(canvas);
 
+              const sheenWrap = document.createElement('div');
+              sheenWrap.className = 'absolute inset-0 overflow-hidden pointer-events-none';
+              sheenWrap.style.borderRadius = `${Math.max(2, Math.round(cardW * 36 / 750))}px`;
               const sheen = document.createElement('div');
               sheen.className = 'absolute inset-0 pointer-events-none opacity-35 bg-gradient-to-tr from-transparent via-white/30 to-transparent';
-              cardFrame.appendChild(sheen);
+              sheenWrap.appendChild(sheen);
+              cardFrame.appendChild(sheenWrap);
 
               const pedestal = document.createElement('div');
               pedestal.className = `rounded-2xl bg-slate-900/90 border-2 pedestal-glow-${rarity} flex flex-col items-center justify-center backdrop-blur-md`;
