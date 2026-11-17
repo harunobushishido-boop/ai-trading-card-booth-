@@ -21,11 +21,22 @@ const GEMINI_API_BASE = process.env.GEMINI_API_BASE || 'https://generativelangua
 // 2026-11-13 実測: gemini-2.5-flash は新規ユーザー向け提供終了(404)、3.x系は混雑時503のため
 // 先頭から順に試すフォールバック列にする。GEMINI_TEXT_MODEL / GEMINI_IMAGE_MODEL で先頭を差し替え可能。
 const GEMINI_TEXT_MODELS = [
-  process.env.GEMINI_TEXT_MODEL || 'gemini-3.8-flash',
+  // 2026-11-13 実測で動作確認できた flash-lite を先頭にする (失敗モデルの試行で
+  // 文章フェーズが長くなるのを防ぐ)。残りは予備として順に試す。
+  process.env.GEMINI_TEXT_MODEL || 'gemini-3.5-flash-lite',
   'gemini-3.5-flash',
-  'gemini-3.5-flash-lite',
+  'gemini-3.8-flash',
   'gemini-flash-latest',
 ];
+// 文章生成の予備API: Geminiが全滅したときだけ使う (考えるAPIの切替)。
+// Cloudflareは画像と同じアカウント・トークンで文章モデルも使える。
+const CF_TEXT_MODELS = [
+  process.env.CLOUDFLARE_TEXT_MODEL || '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  '@cf/meta/llama-3.1-8b-instruct-fp8',
+  '@cf/meta/llama-3.2-3b-instruct',
+];
+const POLLINATIONS_TEXT_BASE = process.env.POLLINATIONS_TEXT_BASE || 'https://text.pollinations.ai';
+const POLLINATIONS_TEXT_MODEL = process.env.POLLINATIONS_TEXT_MODEL || 'openai';
 const GEMINI_IMAGE_MODELS = [
   process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
   'gemini-3.1-flash-image',
@@ -74,6 +85,9 @@ const runtimeSettings = {
   imageOrder: IMAGE_PROVIDER_ORDER.filter((p) => IMAGE_PROVIDER_KEYS.includes(p)),
   imageEnabled: { cloudflare: true, pollinations: true, horde: true, gemini: true },
   raceStaggerMs: IMAGE_RACE_STAGGER_MS,
+  // 全端末共通の設定 (端末ごとの保存ではなくサーバーに保存し、全端末へ配る)
+  furigana: true,
+  wakeLock: false,
   // 展示 (回転寿司) の設定。総管理画面から変更し、全端末が /api/status 経由で受け取る
   showcase: { rows: 2, max: 60, speed: 20, cutin: true, paused: false, theme: 'neon' },
 };
@@ -128,6 +142,8 @@ function applySettingsPayload(saved) {
   if (Number.isFinite(saved.raceStaggerMs)) {
     runtimeSettings.raceStaggerMs = Math.min(3600000, Math.max(0, Math.round(saved.raceStaggerMs)));
   }
+  if (typeof saved.furigana === 'boolean') runtimeSettings.furigana = saved.furigana;
+  if (typeof saved.wakeLock === 'boolean') runtimeSettings.wakeLock = saved.wakeLock;
   if (saved.showcase) {
     runtimeSettings.showcase = sanitizeShowcase(saved.showcase, runtimeSettings.showcase);
   }
@@ -450,12 +466,25 @@ function fallbackConfig(role, features, rarity) {
 
 /* --------------------------------- Gemini API -------------------------------- */
 
-async function geminiTextConfig(role, features, styleAndBg, rarityHint) {
-  const prompt =
-    `あなたはトレーディングカードの設定作家です。以下の条件でキャラクター設定をJSONのみで出力してください。説明文やコードブロック記号は付けないでください。\n` +
+function buildCardConfigPrompt(role, features, styleAndBg, rarityHint) {
+  return `あなたはトレーディングカードの設定作家です。以下の条件でキャラクター設定をJSONのみで出力してください。説明文やコードブロック記号は付けないでください。\n` +
     `役柄: ${role}\n特徴: ${features}\n画風と背景: ${styleAndBg}\n` +
     `出力形式: {"name":"キャラクター名(12文字以内)","specialMove":"必殺技名(14文字以内)","profile":"一言プロフィール(60文字以内)","badge":"英単語1語(大文字)","imagePrompt":"画像生成AIへの指示文(英語・80語以内)。このキャラのイラストを「作って」と依頼する内容で、外見・服装・画風・背景を具体的に書くこと"}\n` +
     `レアリティの目安は ${rarityHint} ですが、レアリティはJSONに含めないでください。楽しく平和な世界観にしてください。`;
+}
+
+/** 文章APIの応答テキストからカード設定JSONを取り出す (コードフェンスや前後の文があっても拾う) */
+function parseCardConfigText(text) {
+  const cleaned = String(text || '').replace(/```json|```/g, '').trim();
+  if (!cleaned) return null;
+  try { return JSON.parse(cleaned); } catch (_) { /* 次の方法を試す */ }
+  const m = cleaned.match(/\{[\s\S]*\}/);
+  if (m) { try { return JSON.parse(m[0]); } catch (_) { /* 取れなければ null */ } }
+  return null;
+}
+
+async function geminiTextConfig(role, features, styleAndBg, rarityHint) {
+  const prompt = buildCardConfigPrompt(role, features, styleAndBg, rarityHint);
   let lastErr = null;
   for (const model of GEMINI_TEXT_MODELS) {
     try {
@@ -474,7 +503,8 @@ async function geminiTextConfig(role, features, styleAndBg, rarityHint) {
       const data = await res.json();
       const text = data && data.candidates && data.candidates[0] && data.candidates[0].content &&
         data.candidates[0].content.parts ? data.candidates[0].content.parts.map((p) => p.text || '').join('') : '';
-      const json = JSON.parse(text.replace(/```json|```/g, '').trim());
+      const json = parseCardConfigText(text);
+      if (!json) throw new Error('gemini text: JSON parse failed');
       console.log(`[gemini] text model used: ${model}`);
       return json;
     } catch (err) {
@@ -483,6 +513,85 @@ async function geminiTextConfig(role, features, styleAndBg, rarityHint) {
     }
   }
   throw lastErr || new Error('gemini text failed');
+}
+
+/** Cloudflare Workers AI の文章モデルでカード設定を作る (画像と同じアカウント・トークン) */
+async function cloudflareTextConfig(prompt) {
+  if (!CF_ACCOUNT_ID || !CF_API_TOKEN) throw new Error('cloudflare text not configured');
+  let lastErr = null;
+  for (const model of CF_TEXT_MODELS) {
+    try {
+      const res = await fetch(`${CF_API_BASE}/client/v4/accounts/${encodeURIComponent(CF_ACCOUNT_ID)}/ai/run/${model}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CF_API_TOKEN}` },
+        body: JSON.stringify({ messages: [{ role: 'user', content: prompt }], temperature: 0.9, max_tokens: 600 }),
+      });
+      if (!res.ok) throw new Error(`cloudflare text status ${res.status}`);
+      const data = await res.json();
+      const text = data && data.result && typeof data.result.response === 'string' ? data.result.response : '';
+      const json = parseCardConfigText(text);
+      if (!json) throw new Error('cloudflare text: JSON parse failed');
+      console.log(`[cloudflare-text] model used: ${model}`);
+      return json;
+    } catch (err) {
+      lastErr = err;
+      console.error(`[cloudflare-text] ${model} failed: ${err.message}`);
+    }
+  }
+  throw lastErr || new Error('cloudflare text failed');
+}
+
+/** Pollinations の文章API (キー不要・OpenAI互換) でカード設定を作る */
+async function pollinationsTextConfig(prompt) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (POLLINATIONS_TOKEN) headers.Authorization = `Bearer ${POLLINATIONS_TOKEN}`;
+  const res = await fetch(`${POLLINATIONS_TEXT_BASE}/`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ model: POLLINATIONS_TEXT_MODEL, messages: [{ role: 'user', content: prompt }], temperature: 0.9 }),
+  });
+  if (!res.ok) throw new Error(`pollinations text status ${res.status}`);
+  const contentType = res.headers.get('content-type') || '';
+  let text = '';
+  if (contentType.includes('application/json')) {
+    const data = await res.json();
+    text = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+  } else {
+    text = await res.text();
+  }
+  const json = parseCardConfigText(text);
+  if (!json) throw new Error('pollinations text: JSON parse failed');
+  console.log('[pollinations-text] config generated');
+  return json;
+}
+
+/**
+ * カード設定 (文章) の生成: Gemini → Cloudflare文章 → Pollinations文章 の順に試す。
+ * 戻り値 { json, source }。全て失敗したら、APIごとの理由をまとめて throw する。
+ */
+async function generateCardConfig(role, features, styleAndBg, rarity, onProviderStart) {
+  const prompt = buildCardConfigPrompt(role, features, styleAndBg, rarity);
+  const notify = (key, name) => { if (onProviderStart) { try { onProviderStart(key, name); } catch (_) { /* 状態表示用 */ } } };
+  const attempts = [];
+  if (GEMINI_API_KEY) {
+    notify('gemini', 'Gemini');
+    try {
+      return { json: await geminiTextConfig(role, features, styleAndBg, rarity), source: 'gemini' };
+    } catch (err) { attempts.push(`Gemini: ${err.message}`); }
+  } else {
+    attempts.push('Gemini: GEMINI_API_KEY が設定されていません');
+  }
+  if (CF_ACCOUNT_ID && CF_API_TOKEN) {
+    notify('cloudflare', 'Cloudflare');
+    try {
+      return { json: await cloudflareTextConfig(prompt), source: 'cloudflare' };
+    } catch (err) { attempts.push(`Cloudflare: ${err.message}`); }
+  }
+  notify('pollinations', 'Pollinations');
+  try {
+    return { json: await pollinationsTextConfig(prompt), source: 'pollinations' };
+  } catch (err) { attempts.push(`Pollinations: ${err.message}`); }
+  throw new Error(attempts.join(' / '));
 }
 
 async function geminiImage(imagePrompt, externalSignal) {
@@ -1122,7 +1231,7 @@ async function peerSyncOnce() {
 const generationJobs = new Map();
 function jobStart(id, kind, phase = 'text') {
   if (!id) return;
-  generationJobs.set(id, { id, kind, phase, providerKey: '', providerName: '', name: '', errorCode: '', startedAt: Date.now(), updatedAt: Date.now(), finishedAt: 0 });
+  generationJobs.set(id, { id, kind, phase, providerKey: '', providerName: '', textProvider: '', name: '', errorCode: '', startedAt: Date.now(), updatedAt: Date.now(), finishedAt: 0 });
 }
 function jobUpdate(id, patch) {
   const job = id ? generationJobs.get(id) : null;
@@ -1352,6 +1461,8 @@ app.get('/api/status', (req, res) => {
     storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
     cardCount: cards.length,
     showcase: runtimeSettings.showcase,
+    furigana: runtimeSettings.furigana,
+    wakeLock: runtimeSettings.wakeLock,
     clientVersion: CLIENT_VERSION,
     forceReloadAt,
     announce,
@@ -1372,37 +1483,39 @@ app.post('/api/generate-card', async (req, res) => {
   let configFromAi = false;
   let aiImagePrompt = '';
 
-  let geminiError = GEMINI_API_KEY ? '' : 'GEMINI_API_KEY が設定されていません';
-  if (GEMINI_API_KEY) {
-    try {
-      const ai = await geminiTextConfig(role, features, styleAndBg, rarity);
-      if (ai && ai.name) {
-        configFromAi = true;
-        // Geminiが作った「これを作って」という画像生成プロンプトを受け取る
-        aiImagePrompt = String(ai.imagePrompt || '').slice(0, 600);
-        config = {
-          name: String(ai.name).slice(0, 24),
-          specialMove: String(ai.specialMove || 'キラキラ・アタック').slice(0, 30),
-          profile: String(ai.profile || '').slice(0, 60),
-          badge: String(ai.badge || 'STAR').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10) || 'STAR',
-        };
-      } else {
-        geminiError = geminiError || 'Geminiが設定を返しませんでした（全モデル失敗）';
-      }
-    } catch (err) {
-      geminiError = err.message;
-      console.error('gemini text error:', err.message);
+  // 文章生成は Gemini → Cloudflare文章 → Pollinations文章 の順に試す (考えるAPIの切替)
+  let textError = '';
+  let textSource = '';
+  try {
+    const generated = await generateCardConfig(role, features, styleAndBg, rarity, (key, name) => jobUpdate(jobId, { textProvider: name }));
+    const ai = generated.json;
+    textSource = generated.source;
+    if (ai && ai.name) {
+      configFromAi = true;
+      // 文章AIが作った「これを作って」という画像生成プロンプトを受け取る
+      aiImagePrompt = String(ai.imagePrompt || '').slice(0, 600);
+      config = {
+        name: String(ai.name).slice(0, 24),
+        specialMove: String(ai.specialMove || 'キラキラ・アタック').slice(0, 30),
+        profile: String(ai.profile || '').slice(0, 60),
+        badge: String(ai.badge || 'STAR').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10) || 'STAR',
+      };
+    } else {
+      textError = '文章生成APIが設定を返しませんでした（全API失敗）';
     }
+  } catch (err) {
+    textError = err.message;
+    console.error('text config error:', err.message);
   }
   // 生成失敗時は簡易カードでごまかさず、エラーコードを返して止める (E101: 設定生成の失敗)
   if (!config) {
     jobFinish(jobId, false, { errorCode: 'E101' });
-    logAdmin('error', `generate-failed code=E101 detail=${geminiError}`);
+    logAdmin('error', `generate-failed code=E101 detail=${textError}`);
     return res.status(502).json({
       ok: false,
       errorCode: 'E101',
-      error: 'カード設定の生成に失敗しました（Gemini）',
-      detail: geminiError,
+      error: 'カード設定の生成に失敗しました',
+      detail: textError,
     });
   }
 
@@ -1412,7 +1525,7 @@ app.post('/api/generate-card', async (req, res) => {
     : `Trading card character illustration, no text, no letters, no numbers, no frame, no border, pure illustration only. ` +
       `Character: ${role}. Features: ${features}. Style and background: ${styleAndBg}. ` +
       `Vibrant, cheerful, family-friendly, full body, centered, 4:3 composition.`;
-  console.log(`[generate] image prompt via ${aiImagePrompt ? 'gemini' : 'template'} -> ${imagePrompt.slice(0, 120)}...`);
+  console.log(`[generate] image prompt via ${aiImagePrompt ? textSource : 'template'} -> ${imagePrompt.slice(0, 120)}...`);
 
   // 画像生成APIを順に試す。制限や障害でダメなら次のAPIへ自動切替する。
   jobUpdate(jobId, { phase: 'image' });
@@ -1432,7 +1545,7 @@ app.post('/api/generate-card', async (req, res) => {
   }
 
   jobFinish(jobId, true, { name: config.name, providerName: imageProvider });
-  logAdmin('generate', `provider=${imageProvider} prompt=${aiImagePrompt ? 'gemini' : 'template'} rarity=${rarity} name=${config.name}`);
+  logAdmin('generate', `provider=${imageProvider} prompt=${aiImagePrompt ? textSource : 'template'} rarity=${rarity} name=${config.name}`);
   const cardData = {
     name: config.name,
     rarity,
@@ -1453,7 +1566,7 @@ app.post('/api/generate-card', async (req, res) => {
     image,
     imageProvider,
     imagePrompt,
-    imagePromptSource: aiImagePrompt ? 'gemini' : 'template',
+    imagePromptSource: aiImagePrompt ? textSource : 'template',
   });
 });
 
@@ -1826,6 +1939,8 @@ app.get('/api/admin/status', (req, res) => {
     imageEnabled: runtimeSettings.imageEnabled,
     raceStaggerMs: runtimeSettings.raceStaggerMs,
     showcase: runtimeSettings.showcase,
+    furigana: runtimeSettings.furigana,
+    wakeLock: runtimeSettings.wakeLock,
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
     cardCount: cards.length,
     cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl).length,
@@ -1850,6 +1965,8 @@ app.post('/api/admin/settings', (req, res) => {
     imageOrder: runtimeSettings.imageOrder,
     imageEnabled: { ...runtimeSettings.imageEnabled },
     raceStaggerMs: runtimeSettings.raceStaggerMs,
+    furigana: runtimeSettings.furigana,
+    wakeLock: runtimeSettings.wakeLock,
     showcase: { ...runtimeSettings.showcase },
   };
   if (body.showcase) {
@@ -1871,13 +1988,17 @@ app.post('/api/admin/settings', (req, res) => {
   if (Number.isFinite(body.raceStaggerMs)) {
     next.raceStaggerMs = Math.min(3600000, Math.max(0, Math.round(body.raceStaggerMs)));
   }
+  if (typeof body.furigana === 'boolean') next.furigana = body.furigana;
+  if (typeof body.wakeLock === 'boolean') next.wakeLock = body.wakeLock;
   runtimeSettings.imageOrder = next.imageOrder;
   runtimeSettings.imageEnabled = next.imageEnabled;
   runtimeSettings.raceStaggerMs = next.raceStaggerMs;
+  runtimeSettings.furigana = next.furigana;
+  runtimeSettings.wakeLock = next.wakeLock;
   runtimeSettings.showcase = next.showcase;
   saveRuntimeSettings();
   logAdmin('admin-settings', JSON.stringify(runtimeSettings).slice(0, 240));
-  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, showcase: runtimeSettings.showcase });
+  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, furigana: runtimeSettings.furigana, wakeLock: runtimeSettings.wakeLock, showcase: runtimeSettings.showcase });
 });
 
 app.post('/api/admin/test', async (req, res) => {

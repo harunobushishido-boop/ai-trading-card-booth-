@@ -2619,6 +2619,19 @@
       function checkClientVersion(data) {
         checkForceReload(data);
         handleAnnounce(data);
+        // サーバー保存の全端末共通設定を取り込む (端末側の保存にも写して既存の仕組みと揃える)
+        if (data && typeof data.furigana === 'boolean') {
+          const ba = document.getElementById('booth-app');
+          if (ba) ba.classList.toggle('furigana-on', data.furigana);
+          const sa = document.getElementById('showcase-app');
+          if (sa) sa.classList.toggle('furigana-on', data.furigana);
+          localStorage.setItem('booth-furigana', data.furigana ? 'on' : 'off');
+        }
+        if (data && typeof data.wakeLock === 'boolean') {
+          localStorage.setItem('booth-wakelock', data.wakeLock ? '1' : '0');
+          if (data.wakeLock) applyWakeLock(true);
+          else if (!isShowcaseMode) applyWakeLock(false);
+        }
         if (!data || !data.clientVersion || data.clientVersion === 'unknown') return;
         if (!state.sessionClientVersion) {
           state.sessionClientVersion = data.clientVersion;
@@ -3478,7 +3491,7 @@
           try {
             const res = await fetch('/api/admin/status');
             const d = await res.json();
-            const payload = { imageOrder: d.imageOrder, imageEnabled: d.imageEnabled, raceStaggerMs: d.raceStaggerMs, showcase: d.showcase };
+            const payload = { imageOrder: d.imageOrder, imageEnabled: d.imageEnabled, raceStaggerMs: d.raceStaggerMs, furigana: d.furigana, wakeLock: d.wakeLock, showcase: d.showcase };
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
@@ -3512,7 +3525,11 @@
           localStorage.setItem('booth-wakelock', on ? '1' : '0');
           await applyWakeLock(on);
           renderWakeLockBtn();
-          showToast(on ? 'スリープ防止をオンにしました' : 'スリープ防止をオフにしました', 'success');
+          try {
+            const res = await fetch('/api/admin/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ wakeLock: on }) });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            showToast(on ? 'スリープ防止をオンにしました（全端末共通）' : 'スリープ防止をオフにしました（全端末共通）', 'success');
+          } catch (err) { showToast(`サーバーへの保存に失敗しました: ${err.message}`, 'error'); }
         });
         renderWakeLockBtn();
         if (localStorage.getItem('booth-wakelock') === '1') applyWakeLock(true);
@@ -3764,26 +3781,32 @@
             }
           });
         }
-        // ふりがな ON/OFF (端末に保存される)
+        // ふりがな ON/OFF (サーバーに保存され、全サーバーの全端末に反映される)
         const furiganaBtn = document.getElementById('btn-furigana-toggle');
         const furiganaState = document.getElementById('settings-furigana-state');
         const boothApp = document.getElementById('booth-app');
         const applyFuriganaUI = () => {
           const on = boothApp && boothApp.classList.contains('furigana-on');
           if (furiganaState) furiganaState.textContent = on
-            ? '現在：ふりがな表示中（漢字の上に読み仮名が出ます）'
-            : '現在：ふりがなはオフです';
+            ? '現在：ふりがな表示中（全端末共通・漢字の上に読み仮名が出ます）'
+            : '現在：ふりがなはオフです（全端末共通）';
           if (furiganaBtn) furiganaBtn.textContent = on ? 'ふりがなをオフにする' : 'ふりがなをオンにする';
         };
         if (boothApp && localStorage.getItem('booth-furigana') === 'off') {
           boothApp.classList.remove('furigana-on');
         }
         if (furiganaBtn) {
-          furiganaBtn.addEventListener('click', () => {
-            const on = boothApp.classList.toggle('furigana-on');
+          furiganaBtn.addEventListener('click', async () => {
+            const on = !boothApp.classList.contains('furigana-on');
+            boothApp.classList.toggle('furigana-on', on);
             localStorage.setItem('booth-furigana', on ? 'on' : 'off');
             applyFuriganaUI();
             playSound('pop');
+            try {
+              const res = await fetch('/api/admin/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ furigana: on }) });
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              showToast('ふりがな設定をサーバーに保存しました（全端末に反映されます）', 'success');
+            } catch (err) { showToast(`サーバーへの保存に失敗しました: ${err.message}`, 'error'); }
           });
         }
         applyFuriganaUI();
@@ -3999,7 +4022,7 @@
             const jobs = d.generating || [];
             genWrap.classList.toggle('hidden', jobs.length === 0);
             const phaseLabel = (job) => {
-              if (job.phase === 'text') return '📝 文章を作成中（Gemini）';
+              if (job.phase === 'text') return `📝 文章を作成中（${escapeHtml(job.textProvider || 'Gemini')}）`;
               if (job.phase === 'image') return `🖼️ 画像を生成中${job.providerName ? `（${escapeHtml(job.providerName)}）` : ''}`;
               if (job.phase === 'done') return '✅ 完了';
               if (job.phase === 'error') return `⚠️ エラー ${escapeHtml(job.errorCode || '')}`;
