@@ -52,6 +52,7 @@ const POLLINATIONS_TOKEN = process.env.POLLINATIONS_TOKEN || '';
 const HORDE_API_KEY = process.env.HORDE_API_KEY || '0000000000';
 const HORDE_API_BASE = process.env.HORDE_API_BASE || 'https://stablehorde.net';
 const HORDE_MAX_WAIT_MS = Number(process.env.HORDE_MAX_WAIT_MS) || 150000;
+const HORDE_TEXT_MAX_WAIT_MS = Number(process.env.HORDE_TEXT_MAX_WAIT_MS) || 240000;
 // 画像生成APIの試行順 (環境変数 IMAGE_PROVIDER_ORDER で変更可: cloudflare / pollinations / horde / gemini)
 const IMAGE_PROVIDER_ORDER = (process.env.IMAGE_PROVIDER_ORDER || 'cloudflare,pollinations,horde,gemini')
   .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
@@ -615,13 +616,13 @@ async function cloudflareTextConfig(prompt) {
 }
 
 /** Pollinations の文章API (キー不要・OpenAI互換) でカード設定を作る */
-async function pollinationsTextConfig(prompt) {
+async function pollinationsTextConfig(prompt, model) {
   const headers = { 'Content-Type': 'application/json' };
   if (POLLINATIONS_TOKEN) headers.Authorization = `Bearer ${POLLINATIONS_TOKEN}`;
   const res = await fetch(`${POLLINATIONS_TEXT_BASE}/`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ model: POLLINATIONS_TEXT_MODEL, messages: [{ role: 'user', content: prompt }], temperature: 0.9 }),
+    body: JSON.stringify({ model: model || POLLINATIONS_TEXT_MODEL, messages: [{ role: 'user', content: prompt }], temperature: 0.9 }),
   });
   if (!res.ok) throw new Error(`pollinations text status ${res.status}`);
   const contentType = res.headers.get('content-type') || '';
@@ -638,8 +639,46 @@ async function pollinationsTextConfig(prompt) {
   return json;
 }
 
+/** AI Horde の文章API (匿名キー可・キュー方式) でカード設定を作る。遅いので最後の砦 */
+async function hordeTextConfig(prompt) {
+  const headers = { apikey: HORDE_API_KEY, 'Content-Type': 'application/json', 'Client-Agent': 'ai-trading-card-booth:1.0' };
+  const submit = await fetch(`${HORDE_API_BASE}/api/v2/generate/text/async`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      prompt,
+      params: { max_length: 400, max_context_length: 4096, temperature: 0.9, top_p: 0.95 },
+    }),
+  });
+  if (!submit.ok) throw new Error(`horde text status ${submit.status}`);
+  const sub = await submit.json().catch(() => null);
+  const id = sub && sub.id;
+  if (!id) throw new Error('horde text: no job id');
+  const deadline = Date.now() + HORDE_TEXT_MAX_WAIT_MS;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 5000));
+    const stRes = await fetch(`${HORDE_API_BASE}/api/v2/generate/text/status/${id}`, { headers: { 'Client-Agent': 'ai-trading-card-booth:1.0' } });
+    if (!stRes.ok) throw new Error(`horde text status check ${stRes.status}`);
+    const st = await stRes.json().catch(() => null);
+    if (st && st.faulted) throw new Error('horde text faulted');
+    if (st && st.done) {
+      const gen = (st.generations || [])[0];
+      const text = gen && typeof gen.text === 'string' ? gen.text : '';
+      const json = parseCardConfigText(text);
+      if (!json) throw new Error('horde text: JSON parse failed');
+      console.log('[horde-text] config generated');
+      return json;
+    }
+    if (Date.now() > deadline) {
+      fetch(`${HORDE_API_BASE}/api/v2/generate/text/status/${id}`, { method: 'DELETE', headers: { apikey: HORDE_API_KEY } }).catch(() => {});
+      throw new Error('horde text: wait timeout');
+    }
+  }
+}
+
 /**
- * カード設定 (文章) の生成: Gemini → Cloudflare文章 → Pollinations文章 の順に試す。
+ * カード設定 (文章) の生成: Gemini → Cloudflare文章 → Pollinations文章 →
+ * Pollinations別モデル → AI Horde の順に試す (制限対策で段数を増やしてある)。
  * 戻り値 { json, source }。全て失敗したら、APIごとの理由をまとめて throw する。
  */
 async function generateCardConfig(role, features, styleAndBg, rarity, onProviderStart) {
@@ -664,6 +703,16 @@ async function generateCardConfig(role, features, styleAndBg, rarity, onProvider
   try {
     return { json: await pollinationsTextConfig(prompt), source: 'pollinations' };
   } catch (err) { attempts.push(`Pollinations: ${err.message}`); }
+  // Pollinations の別モデルでもう一度 (モデル単位の制限にかかったときの回避)
+  notify('pollinations-mistral', 'Pollinations (Mistral)');
+  try {
+    return { json: await pollinationsTextConfig(prompt, 'mistral'), source: 'pollinations-mistral' };
+  } catch (err) { attempts.push(`Pollinations Mistral: ${err.message}`); }
+  // 最後の砦: AI Horde (匿名・キー不要。キュー方式で遅いが制限で全滅しにくい)
+  notify('ai-horde', 'AI Horde');
+  try {
+    return { json: await hordeTextConfig(prompt), source: 'ai-horde' };
+  } catch (err) { attempts.push(`AI Horde: ${err.message}`); }
   throw new Error(attempts.join(' / '));
 }
 
@@ -1079,7 +1128,8 @@ async function restoreCardsFromFilebase() {
       if (Array.isArray(parsed.cards)) list = parsed.cards;
     } catch (_) { /* 壊れた索引は無視 */ }
     const localIds = new Set(cards.map((c) => c.id));
-    const missing = list.filter((c) => c && c.id && c.filebaseCardKey && !localIds.has(c.id));
+    // サンプルは復旧しない: サンプルは内蔵シード (もともとあるサンプル) を使う
+    const missing = list.filter((c) => c && c.id && c.filebaseCardKey && !localIds.has(c.id) && !c.sample);
     if (missing.length === 0) {
       logAdmin('filebase-restore', '復元するカードはありませんでした');
       return;
@@ -1243,6 +1293,8 @@ async function peerSyncOnce() {
       let meta = null;
       try { meta = JSON.parse(buf.toString('utf8')); } catch (_) { /* 壊れたメタは無視 */ }
       if (!meta || meta.id !== id) { knownRemoteMetas.set(id, entry.lastModified); continue; }
+      // サンプルは他サーバーから取り込まない (各サーバーの内蔵シードを使う)
+      if (meta.sample) { knownRemoteMetas.set(id, entry.lastModified); continue; }
       knownRemoteMetas.set(id, entry.lastModified);
       const localIdx = cards.findIndex((c) => c.id === id);
       const local = localIdx >= 0 ? cards[localIdx] : null;
@@ -1282,6 +1334,7 @@ async function peerSyncOnce() {
       if (remoteIds.has(id) || pendingMetaWrites.has(id)) continue;
       knownRemoteMetas.delete(id);
       const idx = cards.findIndex((c) => c.id === id);
+      if (idx >= 0 && cards[idx].sample) continue; // サンプルは他サーバーの削除で消さない
       if (idx >= 0) {
         const [gone] = cards.splice(idx, 1);
         changed = true;

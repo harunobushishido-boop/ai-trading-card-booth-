@@ -180,6 +180,15 @@
       #card-action-bar { display: flex; }
       #card-action-bar button { width: auto; padding: 6px 8px; font-size: 11px; }
     }
+    @media (max-width: 760px), (max-height: 500px) {
+      /* 展示ヘッダーを小さくして、スマホでもPCと同じ構図にする */
+      #showcase-app > header { height: 46px; padding-left: 10px; padding-right: 10px; }
+      #showcase-logo p { display: none; }
+      #showcase-logo h1 { font-size: 15px; }
+      #showcase-live-badge { display: none; }
+      #btn-showcase-sound { display: none; }
+      #btn-showcase-reset-open { display: none; }
+    }
     #booth-app rt, #showcase-app rt { font-size: 0.52em; color: #a5f3fc; letter-spacing: 0.02em; }
     @keyframes notify-pop {
       0% { transform: translateY(-18px) scale(0.92); opacity: 0; }
@@ -453,7 +462,7 @@
           <!-- 状態C: 完成したトレーディングカード (3Dチルト＆ホログラム) -->
           <div id="stage-completed" class="hidden relative z-10 h-full w-full flex items-center justify-center p-1">
             <div id="tilt-wrapper" class="card-3d-wrapper h-full max-h-full flex items-center justify-center cursor-grab active:cursor-grabbing">
-              <div id="tilt-card" class="card-3d-inner relative shadow-[0_0_45px_rgba(56,189,248,0.45)] overflow-hidden" style="aspect-ratio: 750 / 1050; height: 100%; max-height: 100%; width: auto; max-width: 100%;">
+              <div id="tilt-card" class="card-3d-inner relative shadow-[0_0_45px_rgba(56,189,248,0.45)] overflow-hidden" style="aspect-ratio: 750 / 1050; height: 100%; max-height: 100%; width: auto; max-width: 100%; border-radius: 4.8% / 3.43%;">
                 <!-- 高精細 750x1050 Canvas -->
                 <canvas id="main-card-canvas" width="750" height="1050" class="w-full h-full block"></canvas>
                 <!-- ホログラム反射レイヤー -->
@@ -512,7 +521,7 @@
             <h1 class="font-display font-black text-lg md:text-2xl tracking-widest bg-gradient-to-r from-cyan-300 via-white to-amber-300 bg-clip-text text-transparent">
               LEGENDARY CARD GALLERY
             </h1>
-            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-400/40">
+            <span id="showcase-live-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-400/40">
               LIVE SHOWCASE
             </span>
           </div>
@@ -585,7 +594,7 @@
             NEW LEGEND ARRIVED!
           </h2>
         </div>
-        <div class="relative rounded-2xl overflow-hidden shadow-[0_0_70px_rgba(244,114,182,0.85)] border-2 border-amber-300" style="height: 62vh; aspect-ratio: 750 / 1050;">
+        <div class="relative overflow-hidden shadow-[0_0_70px_rgba(244,114,182,0.85)] border-2 border-amber-300" style="height: 62vh; aspect-ratio: 750 / 1050; border-radius: 4.8% / 3.43%;">
           <canvas id="new-arrival-canvas" width="750" height="1050" class="w-full h-full block"></canvas>
         </div>
         <p id="new-arrival-caption" class="mt-4 text-base md:text-xl font-bold text-white"></p>
@@ -615,7 +624,7 @@
 
     <div class="flex-1 min-h-0 w-full flex items-center justify-center">
       <div id="modal-tilt-wrapper" class="card-3d-wrapper h-full max-h-[76vh] flex items-center justify-center">
-        <div id="modal-tilt-card" class="card-3d-inner relative shadow-[0_0_60px_rgba(56,189,248,0.6)] overflow-hidden" style="aspect-ratio: 750 / 1050; height: min(100%, 76vh, 128vw); width: auto;">
+        <div id="modal-tilt-card" class="card-3d-inner relative shadow-[0_0_60px_rgba(56,189,248,0.6)] overflow-hidden" style="aspect-ratio: 750 / 1050; height: min(100%, 76vh, 128vw); width: auto; border-radius: 4.8% / 3.43%;">
           <canvas id="modal-card-canvas" width="750" height="1050" class="w-full h-full block"></canvas>
           <div id="modal-holo-overlay" class="card-holo-overlay"></div>
           <div id="modal-holo-prism" class="card-holo-prism"></div>
@@ -882,7 +891,7 @@
   <!-- 完成通知: カードができたら画像付きで知らせる -->
   <div id="done-notify" class="hidden fixed left-1/2 top-4 z-[70] -translate-x-1/2 cursor-pointer">
     <div class="notify-pop flex items-center gap-3 rounded-2xl border-2 border-amber-300 bg-slate-900/95 py-3 pl-3 pr-5 shadow-2xl shadow-amber-500/30 backdrop-blur-md">
-      <img id="done-notify-img" class="h-20 w-14 border border-white/25 object-cover" alt="できたカード">
+      <img id="done-notify-img" class="h-20 w-14 border border-white/25 object-cover" style="border-radius: 4.8% / 3.43%;" alt="できたカード">
       <div class="min-w-0">
         <p class="font-display text-sm font-black tracking-wider text-amber-300">🎉 カードができたよ！</p>
         <p id="done-notify-name" class="mt-0.5 truncate text-base font-bold text-white"></p>
@@ -1583,10 +1592,10 @@
           } catch (_) { /* 読めなければ通常の描画にフォールバック */ }
         }
 
-        // 1. 外枠ベース（四角いカードフレーム）
+        // 1. 外枠ベース（角丸カードフレーム）
         ctx.save();
         ctx.beginPath();
-        ctx.roundRect(0, 0, W, H, 0);
+        ctx.roundRect(0, 0, W, H, 36);
         ctx.clip();
 
         // メタリック＆ネオン外枠グラデーション
@@ -1608,7 +1617,7 @@
         // 内側ダークカードボディ
         ctx.fillStyle = '#070b19';
         ctx.beginPath();
-        ctx.roundRect(22, 22, W - 44, H - 44, 0);
+        ctx.roundRect(22, 22, W - 44, H - 44, 24);
         ctx.fill();
 
         // 背景の微細テクスチャパターン
@@ -1669,7 +1678,7 @@
         // フレーム外枠光彩
         ctx.save();
         ctx.beginPath();
-        ctx.roundRect(artX, artY, artW, artH, 0);
+        ctx.roundRect(artX, artY, artW, artH, 16);
         ctx.clip();
 
         if (card.imageDataUrl) {
@@ -1694,7 +1703,7 @@
         ctx.strokeStyle = theme.primary;
         ctx.lineWidth = 4;
         ctx.beginPath();
-        ctx.roundRect(artX, artY, artW, artH, 0);
+        ctx.roundRect(artX, artY, artW, artH, 16);
         ctx.stroke();
 
         // 4. ミドルステータスバー（英単語バッジ & カードナンバー）
@@ -2534,6 +2543,13 @@
         // ふりがな設定 (ブース側の設定と共通) を展示側にも反映
         showcaseApp.classList.toggle('furigana-on', localStorage.getItem('booth-furigana') !== 'off');
 
+        // 画面サイズが変わったら (回転など) 展示の大きさを作り直す
+        let showcaseResizeTimer = null;
+        window.addEventListener('resize', () => {
+          clearTimeout(showcaseResizeTimer);
+          showcaseResizeTimer = setTimeout(() => { renderShowcaseTrack(); }, 250);
+        });
+
         // 初期カードロード
         await fetchAndSyncShowcaseCards(true);
 
@@ -2854,6 +2870,19 @@
         const bottomCards = rowsSetting === 1 ? [] : cards.filter((_, i) => i % 2 === 1);
         const laneBottomWrap = document.getElementById('showcase-lane-bottom');
         if (laneBottomWrap) laneBottomWrap.classList.toggle('hidden', bottomCards.length === 0);
+
+        // カードの大きさは展示エリアの高さから決める (PCでもスマホでも同じ見た目にする)。
+        // 台座 (ラベル) はカードと同じ幅にして、文字が途中で切れないようにする
+        const availH = (viewportEl && viewportEl.clientHeight) || window.innerHeight;
+        const laneBudget = availH / rowsSetting;
+        // 台座 (ラベル) の高さ分を差し引いて、上下が途中で切れないようにする
+        const sizeFor = (reserve) => Math.max(52, Math.floor(Math.min(window.innerHeight * 0.33, laneBudget - reserve)));
+        let cardH = sizeFor(70);
+        let cardW = Math.round(cardH * 750 / 1050);
+        // とても小さい画面では台座を名前だけの1段にして、その分カードを大きく保つ
+        if (cardW < 110) { cardH = sizeFor(50); cardW = Math.round(cardH * 750 / 1050); }
+        const smallLabel = cardW < 150;
+        const tinyLabel = cardW < 110;
         const SPEED_PX_PER_SEC = 33.5 * showcaseSpeedMultiplier(state.showcaseSettings && state.showcaseSettings.speed); // 管理画面の速さスライダーを反映
 
         async function buildLane(track, laneCards, targetCount) {
@@ -2864,6 +2893,7 @@
           track.style.justifyContent = '';
           track.style.paddingLeft = '';
           track.style.marginLeft = '';
+          track.style.gap = `${Math.max(12, Math.round(cardW * 0.22))}px`;
           if (laneCards.length === 0) { track.style.visibility = ''; return 0; }
 
           // 上下の列を「まったく同じ」にするため、1周分の枚数を目標枚数にそろえる
@@ -2879,8 +2909,10 @@
 
               const cardFrame = document.createElement('div');
               cardFrame.className = 'relative overflow-hidden shadow-2xl border border-white/20';
-              cardFrame.style.height = 'min(33vh, calc(50vh - 118px))';
+              cardFrame.style.height = `${cardH}px`;
               cardFrame.style.aspectRatio = '750 / 1050';
+              // 枠の角丸はカード本体と同じ割合にし、展示で余計に丸く見えないようにする
+              cardFrame.style.borderRadius = '4.8% / 3.43%';
 
               const canvas = document.createElement('canvas');
               canvas.width = 750;
@@ -2893,20 +2925,25 @@
               cardFrame.appendChild(sheen);
 
               const pedestal = document.createElement('div');
-              pedestal.className = `mt-3 w-48 md:w-56 py-1.5 px-3 rounded-2xl bg-slate-900/90 border-2 pedestal-glow-${rarity} flex flex-col items-center justify-center backdrop-blur-md`;
+              pedestal.className = `rounded-2xl bg-slate-900/90 border-2 pedestal-glow-${rarity} flex flex-col items-center justify-center backdrop-blur-md`;
+              pedestal.style.width = `${cardW}px`;
+              pedestal.style.marginTop = smallLabel ? '6px' : '12px';
+              pedestal.style.padding = smallLabel ? '4px 6px' : '6px 12px';
               pedestal.innerHTML = `
-                <div class="flex items-center gap-2">
-                  <span class="px-2 py-0.5 rounded text-[11px] font-display font-black bg-slate-950 text-white border border-white/20">
+                ${tinyLabel ? '' : `<div class="flex items-center justify-center gap-1.5" style="white-space: nowrap; overflow: hidden; max-width: 100%;">
+                  <span class="px-1.5 py-0.5 rounded ${smallLabel ? 'text-[10px]' : 'text-[11px]'} font-display font-black bg-slate-950 text-white border border-white/20">
                     NO.${String(card.cardNumber || '001').padStart(3, '0')}
                   </span>
-                  <span class="font-display font-black text-xs tracking-wider" style="color:${rTheme.primary}">
-                    ${rTheme.code} // ${rTheme.stars}
+                  <span class="font-display font-black ${smallLabel ? 'text-[10px]' : 'text-xs'} tracking-wider" style="color:${rTheme.primary}">
+                    ${smallLabel ? rTheme.code : `${rTheme.code} // ${rTheme.stars}`}
                   </span>
-                </div>
-                <div class="text-xs md:text-sm font-bold text-white truncate max-w-full mt-1 flex items-center justify-center gap-1.5">
+                </div>`}
+                ${tinyLabel ? `<div class="font-bold text-white max-w-full flex items-start justify-center" style="font-size: 10px; line-height: 1.3;">
+                  <span style="display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all;">${annotateFurigana(escapeHtml(card.name))}</span>
+                </div>` : `<div class="${smallLabel ? 'text-[10px]' : 'text-xs md:text-sm'} font-bold text-white truncate max-w-full mt-1 flex items-center justify-center gap-1.5">
                   ${card.sample ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-400 text-slate-950 shrink-0">サンプル</span>' : ''}
                   <span class="truncate">${annotateFurigana(escapeHtml(card.name))}</span>
-                </div>
+                </div>`}
               `;
 
               itemEl.appendChild(cardFrame);
@@ -3627,7 +3664,7 @@
             const img = document.createElement('img');
             img.src = card.imageDataUrl || '';
             img.alt = card.name || '';
-            img.className = 'w-full border border-white/10 object-cover';
+            img.className = 'w-full rounded-lg border border-white/10 object-cover';
             img.style.aspectRatio = '750 / 1050';
             const meta = document.createElement('div');
             meta.className = 'min-w-0';
