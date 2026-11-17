@@ -256,12 +256,6 @@
 
       <!-- 右側コントロールボタン群 -->
       <div class="flex items-center gap-1.5 md:gap-2.5 shrink-0">
-        <!-- AIエンジン状態バッジ -->
-        <div id="ai-status-badge" class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-900 border border-slate-700 text-slate-300">
-          <span id="ai-status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          <span id="ai-status-text"><ruby>接続<rt>せつぞく</rt></ruby><ruby>確認<rt>かくにん</rt></ruby>中...</span>
-        </div>
-
         <!-- 効果音ミュート切替 -->
         <button id="btn-sound-toggle" type="button" title="効果音オン/オフ"
           class="p-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 text-cyan-300 transition active:scale-95">
@@ -1926,24 +1920,6 @@
         } catch (err) {
           state.serverAvailable = false;
           state.hasApiKey = false;
-        }
-        updateStatusBadge();
-      }
-
-      function updateStatusBadge() {
-        const dot = document.getElementById('ai-status-dot');
-        const text = document.getElementById('ai-status-text');
-        if (!dot || !text) return;
-
-        if (state.hasCloudflare) {
-          dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-          text.innerHTML = annotateFurigana('Cloudflare AI 画像生成 稼働中');
-        } else if (state.hasApiKey) {
-          dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
-          text.innerHTML = annotateFurigana('Gemini AI 稼働中');
-        } else {
-          dot.className = 'w-2 h-2 rounded-full bg-cyan-400 animate-pulse';
-          text.innerHTML = annotateFurigana('内蔵アートAI 稼働中');
         }
       }
 
