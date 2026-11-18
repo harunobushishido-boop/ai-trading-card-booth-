@@ -190,6 +190,13 @@
       #btn-showcase-reset-open { display: none; }
     }
     #booth-app rt, #showcase-app rt { font-size: 0.52em; color: #a5f3fc; letter-spacing: 0.02em; }
+    /* ふりがなの読みが上の行やボタン・チップの枠に重なって見えるのを防ぐ。
+       行間の狭い要素では rt がはみ出してしまうため、ふりがなONのときだけ行間を広げる */
+    #booth-app.furigana-on button, #showcase-app.furigana-on button { line-height: 1.9; }
+    #booth-app.furigana-on header { line-height: 1.9; }
+    #booth-app.furigana-on #chat-messages > div > div { line-height: 2; }
+    #booth-app.furigana-on #stage-placeholder p, #booth-app.furigana-on #stage-forging p, #booth-app.furigana-on #stage-error p { line-height: 2; }
+    #booth-app.furigana-on #preview-params > div { line-height: 1.9; }
     @keyframes notify-pop {
       0% { transform: translateY(-18px) scale(0.92); opacity: 0; }
       55% { transform: translateY(3px) scale(1.03); opacity: 1; }

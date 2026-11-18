@@ -85,6 +85,17 @@ function makeCombinedSignal(externalSignal, timeoutMs) {
 // 設定画面から変更できる実行時設定。初期値は環境変数、変更は /tmp に保存され、
 // サーバーの再起動で環境変数の初期値に戻る。
 const IMAGE_PROVIDER_KEYS = ['cloudflare', 'cloudflare2', 'pollinations', 'horde', 'gemini'];
+// 保存された並び順に無いプロバイダーを補う。cloudflare2 は末尾ではなく cloudflare の直後に入れる
+// (末尾に足すと、既存の設定では Gemini画像より後ろになってしまうため)
+function completeProviderOrder(order) {
+  const out = [...order];
+  for (const k of IMAGE_PROVIDER_KEYS) {
+    if (out.includes(k)) continue;
+    if (k === 'cloudflare2' && out.includes('cloudflare')) out.splice(out.indexOf('cloudflare') + 1, 0, k);
+    else out.push(k);
+  }
+  return out;
+}
 // 展示の速さはスライダー値 1〜100 (20 が従来の1倍)。倍率は (値/20)^2 で、100 = 25倍
 const runtimeSettings = {
   imageOrder: IMAGE_PROVIDER_ORDER.filter((p) => IMAGE_PROVIDER_KEYS.includes(p)),
@@ -112,9 +123,7 @@ function sanitizeShowcase(input, base) {
   }
   return out;
 }
-for (const k of IMAGE_PROVIDER_KEYS) {
-  if (!runtimeSettings.imageOrder.includes(k)) runtimeSettings.imageOrder.push(k);
-}
+runtimeSettings.imageOrder = completeProviderOrder(runtimeSettings.imageOrder);
 const RUNTIME_SETTINGS_FILE = '/tmp/booth-settings.json';
 let forceReloadAt = 0;
 let settingsUpdatedAt = 0;
@@ -135,8 +144,7 @@ const CLIENT_VERSION = (() => {
 function applySettingsPayload(saved) {
   if (!saved || typeof saved !== 'object') return;
   if (Array.isArray(saved.imageOrder)) {
-    const order = [...new Set(saved.imageOrder.filter((p) => IMAGE_PROVIDER_KEYS.includes(p)))];
-    for (const k of IMAGE_PROVIDER_KEYS) if (!order.includes(k)) order.push(k);
+    const order = completeProviderOrder([...new Set(saved.imageOrder.filter((p) => IMAGE_PROVIDER_KEYS.includes(p)))]);
     if (order.length) runtimeSettings.imageOrder = order;
   }
   if (saved.imageEnabled && typeof saved.imageEnabled === 'object') {
