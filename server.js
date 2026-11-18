@@ -47,6 +47,9 @@ const CF_API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || '';
 // 別のプロバイダー (cloudflare2) として参加させると画像生成の上限を増やせる
 const CF2_ACCOUNT_ID = process.env.CLOUDFLARE2_ACCOUNT_ID || '';
 const CF2_API_TOKEN = process.env.CLOUDFLARE2_API_TOKEN || '';
+// 2つ目の Pollinations トークン (任意)。プロバイダー pollinations2 として参加する。
+// トークンごとに上限が別になる。キーなしの複製は意味がないため、未設定なら使わない
+const POLLINATIONS2_TOKEN = process.env.POLLINATIONS2_TOKEN || '';
 const CF_AI_MODEL = process.env.CLOUDFLARE_AI_MODEL || '@cf/black-forest-labs/flux-1-schnell';
 const CF_API_BASE = process.env.CLOUDFLARE_API_BASE || 'https://api.cloudflare.com';
 // Pollinations: キー不要の画像生成API (制限時の切替先)。無料登録トークンがあれば制限が緩みロゴも消える
@@ -58,7 +61,7 @@ const HORDE_API_BASE = process.env.HORDE_API_BASE || 'https://stablehorde.net';
 const HORDE_MAX_WAIT_MS = Number(process.env.HORDE_MAX_WAIT_MS) || 150000;
 const HORDE_TEXT_MAX_WAIT_MS = Number(process.env.HORDE_TEXT_MAX_WAIT_MS) || 240000;
 // 画像生成APIの試行順 (環境変数 IMAGE_PROVIDER_ORDER で変更可: cloudflare / pollinations / horde / gemini)
-const IMAGE_PROVIDER_ORDER = (process.env.IMAGE_PROVIDER_ORDER || 'cloudflare,cloudflare2,pollinations,horde,gemini')
+const IMAGE_PROVIDER_ORDER = (process.env.IMAGE_PROVIDER_ORDER || 'cloudflare,cloudflare2,pollinations,pollinations2,horde,gemini')
   .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 // 優先候補がこの時間 (既定120秒) たっても終わらない場合、止めずに予備候補を並列で開始し、
 // 先に終わった方を採用する (敗者は中止する)。IMAGE_RACE_STAGGER_MS で変更可。
@@ -84,14 +87,16 @@ function makeCombinedSignal(externalSignal, timeoutMs) {
 
 // 設定画面から変更できる実行時設定。初期値は環境変数、変更は /tmp に保存され、
 // サーバーの再起動で環境変数の初期値に戻る。
-const IMAGE_PROVIDER_KEYS = ['cloudflare', 'cloudflare2', 'pollinations', 'horde', 'gemini'];
-// 保存された並び順に無いプロバイダーを補う。cloudflare2 は末尾ではなく cloudflare の直後に入れる
-// (末尾に足すと、既存の設定では Gemini画像より後ろになってしまうため)
+const IMAGE_PROVIDER_KEYS = ['cloudflare', 'cloudflare2', 'pollinations', 'pollinations2', 'horde', 'gemini'];
+// 保存された並び順に無いプロバイダーを補う。2つ目のAPI (cloudflare2 / pollinations2) は
+// 末尾ではなく、1つ目の直後に入れる (末尾に足すと Gemini画像より後ろになってしまうため)
+const PROVIDER_INSERT_AFTER = { cloudflare2: 'cloudflare', pollinations2: 'pollinations' };
 function completeProviderOrder(order) {
   const out = [...order];
   for (const k of IMAGE_PROVIDER_KEYS) {
     if (out.includes(k)) continue;
-    if (k === 'cloudflare2' && out.includes('cloudflare')) out.splice(out.indexOf('cloudflare') + 1, 0, k);
+    const after = PROVIDER_INSERT_AFTER[k];
+    if (after && out.includes(after)) out.splice(out.indexOf(after) + 1, 0, k);
     else out.push(k);
   }
   return out;
@@ -99,7 +104,7 @@ function completeProviderOrder(order) {
 // 展示の速さはスライダー値 1〜100 (20 が従来の1倍)。倍率は (値/20)^2 で、100 = 25倍
 const runtimeSettings = {
   imageOrder: IMAGE_PROVIDER_ORDER.filter((p) => IMAGE_PROVIDER_KEYS.includes(p)),
-  imageEnabled: { cloudflare: true, cloudflare2: true, pollinations: true, horde: true, gemini: true },
+  imageEnabled: { cloudflare: true, cloudflare2: true, pollinations: true, pollinations2: true, horde: true, gemini: false },
   raceStaggerMs: IMAGE_RACE_STAGGER_MS,
   // 全端末共通の設定 (端末ごとの保存ではなくサーバーに保存し、全端末へ配る)
   furigana: true,
@@ -187,7 +192,7 @@ function saveRuntimeSettings() {
 // ============ カード生成数の統計 (/tmp 保存。再起動でリセット) ============
 const STATS_FILE = '/tmp/booth-stats.json';
 const RARITY_KEYS = ['N', 'R', 'SR', 'UR', 'LR'];
-const boothStats = { total: 0, customer: 0, samples: 0, today: 0, todayDate: '', regen: 0, byRarity: { N: 0, R: 0, SR: 0, UR: 0, LR: 0 }, byHour: Array(24).fill(0), byProvider: { cloudflare: 0, cloudflare2: 0, pollinations: 0, horde: 0, gemini: 0 } };
+const boothStats = { total: 0, customer: 0, samples: 0, today: 0, todayDate: '', regen: 0, byRarity: { N: 0, R: 0, SR: 0, UR: 0, LR: 0 }, byHour: Array(24).fill(0), byProvider: { cloudflare: 0, cloudflare2: 0, pollinations: 0, pollinations2: 0, horde: 0, gemini: 0 } };
 function jstToday() { return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10); }
 function saveStats() { try { fs.writeFileSync(STATS_FILE, JSON.stringify(boothStats)); } catch (_) { /* 保存できなくても動作は続ける */ } }
 (function loadStats() {
@@ -208,7 +213,7 @@ function rolloverStatsIfNeeded() {
     boothStats.today = 0;
     boothStats.todayDate = jstToday();
     boothStats.byHour = Array(24).fill(0);
-    boothStats.byProvider = { cloudflare: 0, cloudflare2: 0, pollinations: 0, horde: 0, gemini: 0 };
+    boothStats.byProvider = { cloudflare: 0, cloudflare2: 0, pollinations: 0, pollinations2: 0, horde: 0, gemini: 0 };
   }
 }
 function countProviderImage(providerKey) {
@@ -810,10 +815,12 @@ async function cloudflare2Image(imagePrompt, externalSignal) {
  * Pollinations で画像生成する (キー不要)。URLにプロンプトを入れるGET方式。
  * 匿名利用はレート制限があり、画像右下に小さなロゴが入ることがある。
  */
-async function pollinationsImage(imagePrompt, externalSignal) {
+async function pollinationsImage(imagePrompt, externalSignal, opts) {
+  const token = opts && opts.token !== undefined ? opts.token : POLLINATIONS_TOKEN;
+  const tag = (opts && opts.tag) || 'pollinations';
   const seed = Math.floor(Math.random() * 1000000);
   const params = new URLSearchParams({ width: '1024', height: '768', seed: String(seed), model: 'flux', nologo: 'true' });
-  if (POLLINATIONS_TOKEN) params.set('token', POLLINATIONS_TOKEN);
+  if (token) params.set('token', token);
   const url = `${POLLINATIONS_BASE}/prompt/${encodeURIComponent(imagePrompt)}?${params.toString()}`;
   const combined = makeCombinedSignal(externalSignal, 60000);
   let res;
@@ -822,12 +829,17 @@ async function pollinationsImage(imagePrompt, externalSignal) {
   } finally {
     combined.cleanup();
   }
-  if (!res.ok) throw new Error(`pollinations status ${res.status}`);
+  if (!res.ok) throw new Error(`${tag} status ${res.status}`);
   const contentType = (res.headers.get('content-type') || 'image/jpeg').split(';')[0];
-  if (!contentType.startsWith('image/')) throw new Error(`pollinations unexpected content-type ${contentType}`);
+  if (!contentType.startsWith('image/')) throw new Error(`${tag} unexpected content-type ${contentType}`);
   const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length < 5000) throw new Error('pollinations image too small');
+  if (buf.length < 5000) throw new Error(`${tag} image too small`);
   return `data:${contentType};base64,${buf.toString('base64')}`;
+}
+
+// 2つ目の Pollinations トークンで画像生成する (プロバイダーキー: pollinations2)
+async function pollinations2Image(imagePrompt, externalSignal) {
+  return pollinationsImage(imagePrompt, externalSignal, { token: POLLINATIONS2_TOKEN, tag: 'pollinations2' });
 }
 
 /**
@@ -898,13 +910,14 @@ async function hordeImage(imagePrompt, externalSignal) {
  * 戻り値: { image, provider, errors: { cloudflare, pollinations, horde, gemini } }
  */
 async function generateImageWithFallbacks(imagePrompt, onProviderStart) {
-  const errors = { cloudflare: '', cloudflare2: '', pollinations: '', horde: '', gemini: '' };
-  const providerFns = { cloudflare: cloudflareImage, cloudflare2: cloudflare2Image, pollinations: pollinationsImage, horde: hordeImage, gemini: geminiImage };
-  const providerNames = { cloudflare: 'cloudflare-workers-ai', cloudflare2: 'cloudflare-workers-ai-2', pollinations: 'pollinations', horde: 'ai-horde', gemini: 'gemini-image' };
+  const errors = { cloudflare: '', cloudflare2: '', pollinations: '', pollinations2: '', horde: '', gemini: '' };
+  const providerFns = { cloudflare: cloudflareImage, cloudflare2: cloudflare2Image, pollinations: pollinationsImage, pollinations2: pollinations2Image, horde: hordeImage, gemini: geminiImage };
+  const providerNames = { cloudflare: 'cloudflare-workers-ai', cloudflare2: 'cloudflare-workers-ai-2', pollinations: 'pollinations', pollinations2: 'pollinations-2', horde: 'ai-horde', gemini: 'gemini-image' };
   const emptyErrors = {
     cloudflare: 'Cloudflareが画像を返しませんでした',
     cloudflare2: 'Cloudflare 2が画像を返しませんでした',
     pollinations: 'Pollinationsが画像を返しませんでした',
+    pollinations2: 'Pollinations 2が画像を返しませんでした',
     horde: 'Hordeが画像を返しませんでした',
     gemini: 'Geminiが画像を返しませんでした'
   };
@@ -914,6 +927,7 @@ async function generateImageWithFallbacks(imagePrompt, onProviderStart) {
     if (runtimeSettings.imageEnabled[provider] === false) { errors[provider] = '設定でオフになっています'; continue; }
     if (provider === 'cloudflare' && (!CF_ACCOUNT_ID || !CF_API_TOKEN)) { errors.cloudflare = 'Cloudflare未設定'; continue; }
     if (provider === 'cloudflare2' && (!CF2_ACCOUNT_ID || !CF2_API_TOKEN)) { errors.cloudflare2 = 'Cloudflare 2未設定'; continue; }
+    if (provider === 'pollinations2' && !POLLINATIONS2_TOKEN) { errors.pollinations2 = 'Pollinations 2未設定 (トークンが必要)'; continue; }
     if (provider === 'gemini' && !GEMINI_API_KEY) { errors.gemini = 'Gemini未設定'; continue; }
     runnable.push(provider);
   }
@@ -2131,6 +2145,7 @@ app.get('/api/admin/status', (req, res) => {
     wakeLock: runtimeSettings.wakeLock,
     announce,
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
+    hasPollinations2: Boolean(POLLINATIONS2_TOKEN),
     cardCount: cards.length,
     cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl).length,
     uptimeSec: Math.floor(process.uptime()),
@@ -2240,6 +2255,22 @@ app.post('/api/admin/test', async (req, res) => {
       results.pollinations = { ok: false, reason: err.message };
     }
     logAdmin('admin-test-pollinations', JSON.stringify(results.pollinations).slice(0, 200));
+  }
+  if (target === 'pollinations2' || target === 'all') {
+    if (POLLINATIONS2_TOKEN) {
+      const started = Date.now();
+      try {
+        const img = await pollinations2Image('a tiny cute yellow star character, simple flat illustration, white background');
+        results.pollinations2 = img
+          ? { ok: true, latencyMs: Date.now() - started, imageBytes: Math.floor((img.length * 3) / 4) }
+          : { ok: false, reason: 'empty image response' };
+      } catch (err) {
+        results.pollinations2 = { ok: false, reason: err.message };
+      }
+    } else {
+      results.pollinations2 = { ok: false, reason: 'POLLINATIONS2_TOKEN not set' };
+    }
+    logAdmin('admin-test-pollinations2', JSON.stringify(results.pollinations2).slice(0, 200));
   }
   if (target === 'filebase' || target === 'all') {
     if (HAS_FILEBASE) {

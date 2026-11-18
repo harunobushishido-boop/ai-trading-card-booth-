@@ -2249,7 +2249,7 @@
         const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const forgingTextEl = document.getElementById('forging-status-text');
         const forgingDefaultHtml = forgingTextEl ? forgingTextEl.innerHTML : '';
-        const providerShortNames = { cloudflare: 'Cloudflare', cloudflare2: 'Cloudflare 2', pollinations: 'Pollinations', horde: 'AI Horde', gemini: 'Gemini' };
+        const providerShortNames = { cloudflare: 'Cloudflare', cloudflare2: 'Cloudflare 2', pollinations: 'Pollinations', pollinations2: 'Pollinations 2', horde: 'AI Horde', gemini: 'Gemini' };
         const jobPollTimer = setInterval(async () => {
           try {
             const jr = await fetch(`/api/generation-status?jobId=${encodeURIComponent(jobId)}`);
@@ -3867,7 +3867,7 @@
               const line = (label, v) => v
                 ? `${label}: ${v.ok ? 'OK' : 'NG'}${v.model ? ` (${v.model})` : ''}${typeof v.latencyMs === 'number' ? ` ${v.latencyMs}ms` : ''}${v.ok ? '' : ` — ${v.reason || ''}`}`
                 : `${label}: 未実行`;
-              testOut.textContent = [line('Gemini', r.gemini), line('Cloudflare（画像生成）', r.cloudflare), ...(r.cloudflare2 && r.cloudflare2.reason !== 'CLOUDFLARE2 env vars not set' ? [line('Cloudflare 2（画像生成）', r.cloudflare2)] : []), line('Pollinations（予備の画像生成）', r.pollinations), line('Filebase', r.filebase)].join('\n');
+              testOut.textContent = [line('Gemini', r.gemini), line('Cloudflare（画像生成）', r.cloudflare), ...(r.cloudflare2 && r.cloudflare2.reason !== 'CLOUDFLARE2 env vars not set' ? [line('Cloudflare 2（画像生成）', r.cloudflare2)] : []), line('Pollinations（予備の画像生成）', r.pollinations), ...(r.pollinations2 && r.pollinations2.reason !== 'POLLINATIONS2_TOKEN not set' ? [line('Pollinations 2（画像生成）', r.pollinations2)] : []), line('Filebase', r.filebase)].join('\n');
             } catch (err) {
               testOut.textContent = `テスト失敗: ${err.message}（サーバーに接続できていません）`;
             } finally {
@@ -3945,7 +3945,7 @@
         updateNotifyUI();
 
         // API設定 (画像生成APIの優先順位・オン/オフ・予備開始までの秒数)
-        const PROVIDER_LABELS = { cloudflare: 'Cloudflare', cloudflare2: 'Cloudflare 2', pollinations: 'Pollinations', horde: 'AI Horde', gemini: 'Gemini画像' };
+        const PROVIDER_LABELS = { cloudflare: 'Cloudflare', cloudflare2: 'Cloudflare 2', pollinations: 'Pollinations', pollinations2: 'Pollinations 2', horde: 'AI Horde', gemini: 'Gemini画像' };
         const apiDraft = { order: ['cloudflare', 'pollinations', 'horde', 'gemini'], enabled: { cloudflare: true, pollinations: true, horde: true, gemini: true } };
         function renderApiOrderList() {
           const list = document.getElementById('api-order-list');
@@ -4082,6 +4082,7 @@
             adminRow('Gemini（文章・おすすめ）', d.hasApiKey, d.hasApiKey ? `モデル候補: ${d.geminiTextModels.join(' → ')}` : 'GEMINI_API_KEY 未設定'),
             adminRow('Cloudflare（画像生成）', d.hasCloudflare, d.hasCloudflare ? `モデル: ${d.cloudflareModel}` : 'CLOUDFLARE_ACCOUNT_ID / API_TOKEN 未設定'),
             adminRow('Cloudflare 2（画像生成）', d.hasCloudflare2, d.hasCloudflare2 ? '2つ目のアカウント（無料枠はアカウントごとに別）' : 'CLOUDFLARE2_ACCOUNT_ID / API_TOKEN 未設定'),
+            adminRow('Pollinations 2（画像生成）', d.hasPollinations2, d.hasPollinations2 ? '2つ目のトークンで生成します' : 'POLLINATIONS2_TOKEN 未設定'),
             adminRow('Filebase（カード保存）', d.hasFilebase, d.hasFilebase ? `バケット: ${d.filebaseBucket}` : 'FILEBASE 系の環境変数が未設定（保存はサーバー内のみ）'),
             adminRow('保存できているカード', d.cardsWithFilebaseUrl > 0, `全${d.cardCount}枚中 ${d.cardsWithFilebaseUrl}枚にFilebaseのURLあり`),
             adminRow('画像プロバイダー', null, d.imageProvider),
@@ -4102,7 +4103,7 @@
           const usageBox = document.getElementById('api-usage');
           if (usageBox && d.stats && d.stats.byProvider) {
             const bp = d.stats.byProvider;
-            const names = { cloudflare: 'Cloudflare', cloudflare2: 'Cloudflare 2', pollinations: 'Pollinations', horde: 'AI Horde', gemini: 'Gemini画像' };
+            const names = { cloudflare: 'Cloudflare', cloudflare2: 'Cloudflare 2', pollinations: 'Pollinations', pollinations2: 'Pollinations 2', horde: 'AI Horde', gemini: 'Gemini画像' };
             const maxV = Math.max(1, ...Object.values(bp));
             const rows = Object.keys(names).map((k) => {
               const v = bp[k] || 0;

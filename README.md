@@ -96,6 +96,7 @@ Cloudflare が制限や障害で使えないときの切替先です。キー不
 | Key | Value |
 |---|---|
 | `POLLINATIONS_TOKEN` | 任意。Pollinations の無料登録トークン |
+| `POLLINATIONS2_TOKEN` | （任意）2つ目の Pollinations トークン。プロバイダー `pollinations2` として画像生成に参加し、上限はトークンごとに別になる |
 | `IMAGE_PROVIDER_ORDER` | 任意。画像APIの試行順（カンマ区切り。例：`pollinations,cloudflare,gemini`）。既定は `cloudflare,pollinations,gemini` |
 | `IMAGE_RACE_STAGGER_MS` | 任意。優先の画像APIがこのミリ秒（既定 `120000` = 120秒）たっても終わらない場合に、予備を並列で開始するまでの時間 |
 
