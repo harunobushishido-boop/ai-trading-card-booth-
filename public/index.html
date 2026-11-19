@@ -1276,30 +1276,7 @@
       }
 
       // ===================================================================
-      // 4. 不適切ワードの平和変換サニタイズ＆レアリティ自動査定
-      // ===================================================================
-      function sanitizePeacefulInput(rawText) {
-        let text = String(rawText || '').trim();
-        let wasModified = false;
-
-        const rules = [
-          [/殺す|ころす|殺し/g, 'スマイルビームで浄化'],
-          [/死ぬ|しぬ|死ね|しね/g, '異世界転生'],
-          [/破壊|はかい|爆破/g, 'キラキラ花火'],
-          [/うんこ|うんち/g, '黄金のソフトクリーム'],
-          [/おっぱい|エロ|セクシー/g, 'ゴージャスドレス'],
-          [/バカ|ばか|アホ|あほ/g, 'おっちょこちょい'],
-          [/血|流血/g, '情熱のオーラ']
-        ];
-
-        for (const [regex, replacement] of rules) {
-          if (regex.test(text)) {
-            text = text.replace(regex, replacement);
-            wasModified = true;
-          }
-        }
-        return { text, wasModified };
-      }
+      // 4. レアリティ自動査定 (入力した言葉は変換せず、そのまま使う)
 
       /**
        * レアリティ自動査定ロジック (★1〜★5)
@@ -2163,16 +2140,13 @@
 
       async function handleUserAnswer(rawText) {
         if (state.step < 1 || state.step > 3) return;
-        const { text, wasModified } = sanitizePeacefulInput(rawText);
+        const text = String(rawText || '').trim();
         if (!text) return;
 
         const inputEl = document.getElementById('user-input');
         if (inputEl) inputEl.value = '';
 
         appendChatMessage('user', escapeHtml(text));
-        if (wasModified) {
-          appendChatMessage('mc', 'おっと！文化祭ハッピー魔法で平和＆クールな表現にパワーアップさせましたよ♪✨');
-        }
 
         // 「おすすめ」などと送られたら、回答として進めずにおすすめ候補を出す
         if (/おすすめ|オススメ|おまかせで|おまかせ|なんでもいい|ランダムで|決めてほしい|わからない|分からない|思いつかない|浮かばない|適当|てきとう|任せる|まかせる/.test(text)) {
@@ -2282,7 +2256,7 @@
         const jobId = `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
         const forgingTextEl = document.getElementById('forging-status-text');
         const forgingDefaultHtml = forgingTextEl ? forgingTextEl.innerHTML : '';
-        const providerShortNames = { pollinations: 'Pollinations', pollinations2: 'Pollinations 2', horde: 'AI Horde', gemini: 'Gemini' };
+        const providerShortNames = { pollinations: 'Pollinations', horde: 'AI Horde', gemini: 'Gemini' };
         for (let n = 1; n <= 10; n++) providerShortNames[n === 1 ? 'cloudflare' : `cloudflare${n}`] = n === 1 ? 'Cloudflare' : `Cloudflare ${n}`;
         const jobPollTimer = setInterval(async () => {
           try {
@@ -3955,7 +3929,7 @@
               const line = (label, v) => v
                 ? `${label}: ${v.ok ? 'OK' : 'NG'}${v.model ? ` (${v.model})` : ''}${typeof v.latencyMs === 'number' ? ` ${v.latencyMs}ms` : ''}${v.ok ? '' : ` — ${v.reason || ''}`}`
                 : `${label}: 未実行`;
-              testOut.textContent = [line('Gemini', r.gemini), line('Cloudflare（画像生成）', r.cloudflare), ...(() => { const arr = []; for (let n = 2; n <= 10; n++) { const rr = r[`cloudflare${n}`]; if (rr && rr.configured !== false) arr.push(line(`Cloudflare ${n}（画像生成）`, rr)); } return arr; })(), line('Pollinations（予備の画像生成）', r.pollinations), ...(r.pollinations2 && r.pollinations2.reason !== 'POLLINATIONS2_TOKEN not set' ? [line('Pollinations 2（画像生成）', r.pollinations2)] : []), line('Filebase', r.filebase)].join('\n');
+              testOut.textContent = [line('Gemini', r.gemini), line('Cloudflare（画像生成）', r.cloudflare), ...(() => { const arr = []; for (let n = 2; n <= 10; n++) { const rr = r[`cloudflare${n}`]; if (rr && rr.configured !== false) arr.push(line(`Cloudflare ${n}（画像生成）`, rr)); } return arr; })(), line('Pollinations（予備の画像生成）', r.pollinations), line('Filebase', r.filebase)].join('\n');
             } catch (err) {
               testOut.textContent = `テスト失敗: ${err.message}（サーバーに接続できていません）`;
             } finally {
@@ -4050,7 +4024,7 @@
         updateNotifyUI();
 
         // API設定 (画像生成APIの優先順位・オン/オフ・予備開始までの秒数)
-        const PROVIDER_LABELS = { pollinations: 'Pollinations', pollinations2: 'Pollinations 2', horde: 'AI Horde', gemini: 'Gemini画像' };
+        const PROVIDER_LABELS = { pollinations: 'Pollinations', horde: 'AI Horde', gemini: 'Gemini画像' };
         for (let n = 1; n <= 10; n++) PROVIDER_LABELS[n === 1 ? 'cloudflare' : `cloudflare${n}`] = n === 1 ? 'Cloudflare' : `Cloudflare ${n}`;
         const apiDraft = { order: ['cloudflare', 'pollinations', 'horde', 'gemini'], enabled: { cloudflare: true, pollinations: true, horde: true, gemini: true } };
         function renderApiOrderList() {
@@ -4192,7 +4166,6 @@
               a.configured
                 ? (a.n === 1 ? `モデル: ${d.cloudflareModel}` : `${a.n}つ目のアカウント（無料枠はアカウントごとに別）`)
                 : `CLOUDFLARE${a.n === 1 ? '' : a.n}_ACCOUNT_ID / API_TOKEN 未設定`)),
-            adminRow('Pollinations 2（画像生成）', d.hasPollinations2, d.hasPollinations2 ? '2つ目のトークンで生成します' : 'POLLINATIONS2_TOKEN 未設定'),
             adminRow('Filebase（カード保存）', d.hasFilebase, d.hasFilebase ? `バケット: ${d.filebaseBucket}` : 'FILEBASE 系の環境変数が未設定（保存はサーバー内のみ）'),
             adminRow('保存できているカード', d.cardsWithFilebaseUrl > 0, `全${d.cardCount}枚中 ${d.cardsWithFilebaseUrl}枚にFilebaseのURLあり`),
             adminRow('画像プロバイダー', null, d.imageProvider),
@@ -4213,7 +4186,7 @@
           const usageBox = document.getElementById('api-usage');
           if (usageBox && d.stats && d.stats.byProvider) {
             const bp = d.stats.byProvider;
-            const names = { pollinations: 'Pollinations', pollinations2: 'Pollinations 2', horde: 'AI Horde', gemini: 'Gemini画像' };
+            const names = { pollinations: 'Pollinations', horde: 'AI Horde', gemini: 'Gemini画像' };
             for (let n = 1; n <= 10; n++) names[n === 1 ? 'cloudflare' : `cloudflare${n}`] = n === 1 ? 'Cloudflare' : `Cloudflare ${n}`;
             const maxV = Math.max(1, ...Object.values(bp));
             const rows = Object.keys(names).map((k) => {

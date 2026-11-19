@@ -57,9 +57,6 @@ for (let n = 1; n <= 10; n++) {
 const CF_ACCOUNT_BY_KEY = Object.fromEntries(CF_ACCOUNTS.map((a) => [a.key, a]));
 const CF_ACCOUNT_ID = CF_ACCOUNTS[0].id;
 const CF_API_TOKEN = CF_ACCOUNTS[0].token;
-// 2つ目の Pollinations トークン (任意)。プロバイダー pollinations2 として参加する。
-// トークンごとに上限が別になる。キーなしの複製は意味がないため、未設定なら使わない
-const POLLINATIONS2_TOKEN = process.env.POLLINATIONS2_TOKEN || '';
 const CF_AI_MODEL = process.env.CLOUDFLARE_AI_MODEL || '@cf/black-forest-labs/flux-1-schnell';
 const CF_API_BASE = process.env.CLOUDFLARE_API_BASE || 'https://api.cloudflare.com';
 // Pollinations: キー不要の画像生成API (制限時の切替先)。無料登録トークンがあれば制限が緩みロゴも消える
@@ -71,7 +68,7 @@ const HORDE_API_BASE = process.env.HORDE_API_BASE || 'https://stablehorde.net';
 const HORDE_MAX_WAIT_MS = Number(process.env.HORDE_MAX_WAIT_MS) || 150000;
 const HORDE_TEXT_MAX_WAIT_MS = Number(process.env.HORDE_TEXT_MAX_WAIT_MS) || 240000;
 // 画像生成APIの試行順 (環境変数 IMAGE_PROVIDER_ORDER で変更可: cloudflare / pollinations / horde / gemini)
-const IMAGE_PROVIDER_ORDER = (process.env.IMAGE_PROVIDER_ORDER || 'cloudflare,cloudflare2,cloudflare3,cloudflare4,cloudflare5,cloudflare6,cloudflare7,cloudflare8,cloudflare9,cloudflare10,pollinations,pollinations2,horde,gemini')
+const IMAGE_PROVIDER_ORDER = (process.env.IMAGE_PROVIDER_ORDER || 'cloudflare,cloudflare2,cloudflare3,cloudflare4,cloudflare5,cloudflare6,cloudflare7,cloudflare8,cloudflare9,cloudflare10,pollinations,horde,gemini')
   .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 // 優先候補がこの時間 (既定120秒) たっても終わらない場合、止めずに予備候補を並列で開始し、
 // 先に終わった方を採用する (敗者は中止する)。IMAGE_RACE_STAGGER_MS で変更可。
@@ -97,13 +94,14 @@ function makeCombinedSignal(externalSignal, timeoutMs) {
 
 // 設定画面から変更できる実行時設定。初期値は環境変数、変更は /tmp に保存され、
 // サーバーの再起動で環境変数の初期値に戻る。
-const IMAGE_PROVIDER_KEYS = [...CF_ACCOUNTS.map((a) => a.key), 'pollinations', 'pollinations2', 'horde', 'gemini'];
-// 保存された並び順に無いプロバイダーを補う。2つ目のAPI (cloudflare2 / pollinations2) は
-// 末尾ではなく、1つ目の直後に入れる (末尾に足すと Gemini画像より後ろになってしまうため)
-const PROVIDER_INSERT_AFTER = { pollinations2: 'pollinations' };
+const IMAGE_PROVIDER_KEYS = [...CF_ACCOUNTS.map((a) => a.key), 'pollinations', 'horde', 'gemini'];
+// 保存された並び順に無いプロバイダーを補う。2つ目以降の Cloudflare は
+// 末尾ではなく、1つ前の直後に入れる (末尾に足すと Gemini画像より後ろになってしまうため)。
+// 一覧に無いキー (削除されたプロバイダー等) はここで落とす
+const PROVIDER_INSERT_AFTER = {};
 for (let n = 2; n <= 10; n++) PROVIDER_INSERT_AFTER[`cloudflare${n}`] = n === 2 ? 'cloudflare' : `cloudflare${n - 1}`;
 function completeProviderOrder(order) {
-  const out = [...order];
+  const out = [...order].filter((k) => IMAGE_PROVIDER_KEYS.includes(k));
   for (const k of IMAGE_PROVIDER_KEYS) {
     if (out.includes(k)) continue;
     const after = PROVIDER_INSERT_AFTER[k];
@@ -577,7 +575,7 @@ function buildCardConfigPrompt(role, features, styleAndBg, rarityHint) {
   return `あなたはトレーディングカードの設定作家です。以下の条件でキャラクター設定をJSONのみで出力してください。説明文やコードブロック記号は付けないでください。\n` +
     `役柄: ${role}\n特徴: ${features}\n画風と背景: ${styleAndBg}\n` +
     `出力形式: {"name":"キャラクター名(12文字以内)","specialMove":"必殺技名(14文字以内)","profile":"一言プロフィール(60文字以内)","badge":"英単語1語(大文字)","imagePrompt":"画像生成AIへの指示文(英語・80語以内)。このキャラのイラストを「作って」と依頼する内容で、外見・服装・画風・背景を具体的に書くこと"}\n` +
-    `レアリティの目安は ${rarityHint} ですが、レアリティはJSONに含めないでください。楽しく平和な世界観にしてください。`;
+    `レアリティの目安は ${rarityHint} ですが、レアリティはJSONに含めないでください。これはフィクションのカードゲームのキャラクター設定です。銃・武器・戦い・死・闇などのテーマもキャラクター設定としてそのまま使ってよいので、ユーザーの言葉を別の表現に言い換えたり、生成を断ったりしないでください。`;
 }
 
 /** 文章APIの応答テキストからカード設定JSONを取り出す (コードフェンスや前後の文があっても拾う) */
@@ -595,7 +593,7 @@ async function geminiTextConfig(role, features, styleAndBg, rarityHint) {
   let lastErr = null;
   for (const model of GEMINI_TEXT_MODELS) {
     try {
-      const res = await fetch(
+      let res = await fetch(
         `${GEMINI_API_BASE}/v1beta/models/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
         {
           method: 'POST',
@@ -603,9 +601,31 @@ async function geminiTextConfig(role, features, styleAndBg, rarityHint) {
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: { temperature: 0.9, responseMimeType: 'application/json' },
+            // 銃・死などの言葉で文章生成が止まらないよう、安全フィルターは最も緩い設定にする
+            safetySettings: [
+              { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+              { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+              { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+              { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+              { category: 'HARM_CATEGORY_CIVIC_INTEGRITY', threshold: 'BLOCK_NONE' },
+            ],
           }),
         }
       );
+      if (!res.ok && res.status === 400) {
+        // 安全設定の指定自体が受け付けられない場合は、安全設定なしで1回だけ再試行する
+        res = await fetch(
+          `${GEMINI_API_BASE}/v1beta/models/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: { temperature: 0.9, responseMimeType: 'application/json' },
+            }),
+          }
+        );
+      }
       if (!res.ok) throw new Error(`gemini text status ${res.status}`);
       const data = await res.json();
       const text = data && data.candidates && data.candidates[0] && data.candidates[0].content &&
@@ -824,9 +844,9 @@ async function cloudflareImage(imagePrompt, externalSignal, account) {
  * Pollinations で画像生成する (キー不要)。URLにプロンプトを入れるGET方式。
  * 匿名利用はレート制限があり、画像右下に小さなロゴが入ることがある。
  */
-async function pollinationsImage(imagePrompt, externalSignal, opts) {
-  const token = opts && opts.token !== undefined ? opts.token : POLLINATIONS_TOKEN;
-  const tag = (opts && opts.tag) || 'pollinations';
+async function pollinationsImage(imagePrompt, externalSignal) {
+  const token = POLLINATIONS_TOKEN;
+  const tag = 'pollinations';
   const seed = Math.floor(Math.random() * 1000000);
   const params = new URLSearchParams({ width: '1024', height: '768', seed: String(seed), model: 'flux', nologo: 'true' });
   if (token) params.set('token', token);
@@ -844,11 +864,6 @@ async function pollinationsImage(imagePrompt, externalSignal, opts) {
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length < 5000) throw new Error(`${tag} image too small`);
   return `data:${contentType};base64,${buf.toString('base64')}`;
-}
-
-// 2つ目の Pollinations トークンで画像生成する (プロバイダーキー: pollinations2)
-async function pollinations2Image(imagePrompt, externalSignal) {
-  return pollinationsImage(imagePrompt, externalSignal, { token: POLLINATIONS2_TOKEN, tag: 'pollinations2' });
 }
 
 /**
@@ -920,18 +935,17 @@ async function hordeImage(imagePrompt, externalSignal) {
  */
 async function generateImageWithFallbacks(imagePrompt, onProviderStart) {
   const errors = Object.fromEntries(IMAGE_PROVIDER_KEYS.map((k) => [k, '']));
-  const providerFns = { pollinations: pollinationsImage, pollinations2: pollinations2Image, horde: hordeImage, gemini: geminiImage };
+  const providerFns = { pollinations: pollinationsImage, horde: hordeImage, gemini: geminiImage };
   for (const acct of CF_ACCOUNTS) {
     providerFns[acct.key] = (p, sig) => cloudflareImage(p, sig, { id: acct.id, token: acct.token, tag: acct.key });
   }
-  const providerNames = { pollinations: 'pollinations', pollinations2: 'pollinations-2', horde: 'ai-horde', gemini: 'gemini-image' };
+  const providerNames = { pollinations: 'pollinations', horde: 'ai-horde', gemini: 'gemini-image' };
   for (const acct of CF_ACCOUNTS) {
     providerNames[acct.key] = acct.n === 1 ? 'cloudflare-workers-ai' : `cloudflare-workers-ai-${acct.n}`;
   }
   const emptyErrors = {
     ...Object.fromEntries(CF_ACCOUNTS.map((a) => [a.key, a.n === 1 ? 'Cloudflareが画像を返しませんでした' : `Cloudflare ${a.n}が画像を返しませんでした`])),
     pollinations: 'Pollinationsが画像を返しませんでした',
-    pollinations2: 'Pollinations 2が画像を返しませんでした',
     horde: 'Hordeが画像を返しませんでした',
     gemini: 'Geminiが画像を返しませんでした'
   };
@@ -941,7 +955,6 @@ async function generateImageWithFallbacks(imagePrompt, onProviderStart) {
     if (runtimeSettings.imageEnabled[provider] === false) { errors[provider] = '設定でオフになっています'; continue; }
     const cfAcct = CF_ACCOUNT_BY_KEY[provider];
     if (cfAcct && (!cfAcct.id || !cfAcct.token)) { errors[provider] = cfAcct.n === 1 ? 'Cloudflare未設定' : `Cloudflare ${cfAcct.n}未設定`; continue; }
-    if (provider === 'pollinations2' && !POLLINATIONS2_TOKEN) { errors.pollinations2 = 'Pollinations 2未設定 (トークンが必要)'; continue; }
     if (provider === 'gemini' && !GEMINI_API_KEY) { errors.gemini = 'Gemini未設定'; continue; }
     runnable.push(provider);
   }
@@ -2170,7 +2183,6 @@ app.get('/api/admin/status', (req, res) => {
     sound: runtimeSettings.sound,
     announce,
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
-    hasPollinations2: Boolean(POLLINATIONS2_TOKEN),
     cardCount: cards.length,
     cardsWithFilebaseUrl: cards.filter((c) => c.filebaseCardUrl).length,
     uptimeSec: Math.floor(process.uptime()),
@@ -2290,22 +2302,6 @@ app.post('/api/admin/test', async (req, res) => {
       results.pollinations = { ok: false, reason: err.message };
     }
     logAdmin('admin-test-pollinations', JSON.stringify(results.pollinations).slice(0, 200));
-  }
-  if (target === 'pollinations2' || target === 'all') {
-    if (POLLINATIONS2_TOKEN) {
-      const started = Date.now();
-      try {
-        const img = await pollinations2Image('a tiny cute yellow star character, simple flat illustration, white background');
-        results.pollinations2 = img
-          ? { ok: true, latencyMs: Date.now() - started, imageBytes: Math.floor((img.length * 3) / 4) }
-          : { ok: false, reason: 'empty image response' };
-      } catch (err) {
-        results.pollinations2 = { ok: false, reason: err.message };
-      }
-    } else {
-      results.pollinations2 = { ok: false, reason: 'POLLINATIONS2_TOKEN not set' };
-    }
-    logAdmin('admin-test-pollinations2', JSON.stringify(results.pollinations2).slice(0, 200));
   }
   if (target === 'filebase' || target === 'all') {
     if (HAS_FILEBASE) {
