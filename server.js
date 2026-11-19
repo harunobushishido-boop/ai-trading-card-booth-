@@ -61,6 +61,9 @@ const CF_AI_MODEL = process.env.CLOUDFLARE_AI_MODEL || '@cf/black-forest-labs/fl
 const CF_API_BASE = process.env.CLOUDFLARE_API_BASE || 'https://api.cloudflare.com';
 // Pollinations: キー不要の画像生成API (制限時の切替先)。無料登録トークンがあれば制限が緩みロゴも消える
 const POLLINATIONS_BASE = process.env.POLLINATIONS_API_BASE || 'https://image.pollinations.ai';
+// キャラクター検索API (キー不要)。実在キャラ・題材の外見情報を調べて画像生成を良くする
+const WIKIPEDIA_API_BASE = process.env.WIKIPEDIA_API_BASE || 'https://ja.wikipedia.org/w/api.php';
+const DDG_API_BASE = process.env.DDG_API_BASE || 'https://api.duckduckgo.com';
 const POLLINATIONS_TOKEN = process.env.POLLINATIONS_TOKEN || '';
 // AI Horde: ボランティアGPUの無制限無料生成 (匿名キーは512px・順番待ちあり)
 const HORDE_API_KEY = process.env.HORDE_API_KEY || '0000000000';
@@ -571,11 +574,12 @@ function fallbackConfig(role, features, rarity) {
 
 /* --------------------------------- Gemini API -------------------------------- */
 
-function buildCardConfigPrompt(role, features, styleAndBg, rarityHint) {
+function buildCardConfigPrompt(role, features, styleAndBg, rarityHint, referenceInfo) {
   return `あなたはトレーディングカードの設定作家です。以下の条件でキャラクター設定をJSONのみで出力してください。説明文やコードブロック記号は付けないでください。\n` +
     `役柄: ${role}\n特徴: ${features}\n画風と背景: ${styleAndBg}\n` +
     `出力形式: {"name":"キャラクター名(12文字以内)","specialMove":"必殺技名(14文字以内)","profile":"一言プロフィール(60文字以内)","badge":"英単語1語(大文字)","imagePrompt":"画像生成AIへの指示文(英語・80語以内)。このキャラのイラストを「作って」と依頼する内容で、外見・服装・画風・背景を具体的に書くこと"}\n` +
-    `レアリティの目安は ${rarityHint} ですが、レアリティはJSONに含めないでください。これはフィクションのカードゲームのキャラクター設定です。銃・武器・戦い・死・闇などのテーマもキャラクター設定としてそのまま使ってよいので、ユーザーの言葉を別の表現に言い換えたり、生成を断ったりしないでください。`;
+    `レアリティの目安は ${rarityHint} ですが、レアリティはJSONに含めないでください。これはフィクションのカードゲームのキャラクター設定です。銃・武器・戦い・死・闇などのテーマもキャラクター設定としてそのまま使ってよいので、ユーザーの言葉を別の表現に言い換えたり、生成を断ったりしないでください。` +
+    (referenceInfo ? `\n参考情報（検索で調べた題材の説明）: ${referenceInfo}\nこの参考情報を、キャラクターの外見・服装・色・持ち物の描写（特に imagePrompt）に活かしてください。` : '');
 }
 
 /** 文章APIの応答テキストからカード設定JSONを取り出す (コードフェンスや前後の文があっても拾う) */
@@ -588,8 +592,8 @@ function parseCardConfigText(text) {
   return null;
 }
 
-async function geminiTextConfig(role, features, styleAndBg, rarityHint) {
-  const prompt = buildCardConfigPrompt(role, features, styleAndBg, rarityHint);
+async function geminiTextConfig(role, features, styleAndBg, rarityHint, referenceInfo) {
+  const prompt = buildCardConfigPrompt(role, features, styleAndBg, rarityHint, referenceInfo);
   let lastErr = null;
   for (const model of GEMINI_TEXT_MODELS) {
     try {
@@ -734,14 +738,73 @@ async function hordeTextConfig(prompt) {
  * Pollinations別モデル → AI Horde の順に試す (制限対策で段数を増やしてある)。
  * 戻り値 { json, source }。全て失敗したら、APIごとの理由をまとめて throw する。
  */
+const searchCache = new Map();
+async function fetchJsonWithTimeout(url, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const res = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': 'ai-trading-card-booth/1.0' } });
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// 実在キャラクター・題材の外見情報を検索APIで調べる (キー不要: Wikipedia → DuckDuckGo)。
+// 見つからなければ空文字を返し、生成は今までどおり進む (ベストエフォート)
+async function searchReferenceInfo(role) {
+  if (String(process.env.BOOTH_SEARCH_API || '').toLowerCase() === 'off') return '';
+  const query = String(role || '').trim().slice(0, 60);
+  if (query.length < 2) return '';
+  if (searchCache.has(query)) return searchCache.get(query);
+  const norm = (t) => String(t || '').replace(/[\s　・]/g, '');
+  const nq = norm(query);
+  let info = '';
+  try {
+    const osUrl = `${WIKIPEDIA_API_BASE}?action=opensearch&search=${encodeURIComponent(query)}&limit=3&namespace=0&format=json`;
+    const os = await fetchJsonWithTimeout(osUrl, 8000);
+    const titles = Array.isArray(os && os[1]) ? os[1] : [];
+    const descs = Array.isArray(os && os[2]) ? os[2] : [];
+    const idx = titles.findIndex((t) => {
+      const nt = norm(t);
+      return nt && (nt.startsWith(nq) || nq.startsWith(nt));
+    });
+    if (idx >= 0) {
+      const title = titles[idx];
+      try {
+        const exUrl = `${WIKIPEDIA_API_BASE}?action=query&prop=extracts&explaintext=1&exchars=900&format=json&titles=${encodeURIComponent(title)}`;
+        const ex = await fetchJsonWithTimeout(exUrl, 8000);
+        const pages = ex && ex.query && ex.query.pages ? Object.values(ex.query.pages) : [];
+        const extract = pages[0] && typeof pages[0].extract === 'string' ? pages[0].extract.trim() : '';
+        if (extract) info = `「${title}」: ${extract.replace(/\s+/g, ' ').slice(0, 700)}`;
+      } catch (_) { /* 抜粋が取れなければ短い説明で代用する */ }
+      if (!info && descs[idx]) info = `「${title}」: ${String(descs[idx]).slice(0, 300)}`;
+    }
+  } catch (_) { /* 検索できなければ参考情報なしで続行 */ }
+  if (!info) {
+    try {
+      const ddgUrl = `${DDG_API_BASE}/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
+      const ddg = await fetchJsonWithTimeout(ddgUrl, 8000);
+      const abs = ddg && typeof ddg.AbstractText === 'string' ? ddg.AbstractText.trim() : '';
+      if (abs) info = abs.replace(/\s+/g, ' ').slice(0, 500);
+    } catch (_) { /* 同上 */ }
+  }
+  if (searchCache.size > 200) searchCache.clear();
+  searchCache.set(query, info);
+  return info;
+}
+
 async function generateCardConfig(role, features, styleAndBg, rarity, onProviderStart) {
-  const prompt = buildCardConfigPrompt(role, features, styleAndBg, rarity);
+  const referenceInfo = await searchReferenceInfo(role);
+  if (referenceInfo) console.log(`[search] reference found for "${String(role).slice(0, 30)}"`);
+  const prompt = buildCardConfigPrompt(role, features, styleAndBg, rarity, referenceInfo);
   const notify = (key, name) => { if (onProviderStart) { try { onProviderStart(key, name); } catch (_) { /* 状態表示用 */ } } };
   const attempts = [];
   if (GEMINI_API_KEY) {
     notify('gemini', 'Gemini');
     try {
-      return { json: await geminiTextConfig(role, features, styleAndBg, rarity), source: 'gemini' };
+      return { json: await geminiTextConfig(role, features, styleAndBg, rarity, referenceInfo), source: 'gemini' };
     } catch (err) { attempts.push(`Gemini: ${err.message}`); }
   } else {
     attempts.push('Gemini: GEMINI_API_KEY が設定されていません');
