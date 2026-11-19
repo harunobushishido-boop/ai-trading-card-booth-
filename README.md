@@ -84,8 +84,8 @@ Cloudflare の無料枠は 10,000ニューロン/日（FLUX.1 schnell で約230�
 |---|---|
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare ダッシュボード右サイドバーの Account ID |
 | `CLOUDFLARE_API_TOKEN` | Workers AI の実行権限を持つ API トークン |
-| `CLOUDFLARE2_ACCOUNT_ID` / `CLOUDFLARE2_API_TOKEN` | （任意）2つ目の Cloudflare アカウント。プロバイダー `cloudflare2` として画像生成に参加し、無料枠はアカウントごとに別になる |
-| `CLOUDFLARE3_ACCOUNT_ID` / `CLOUDFLARE3_API_TOKEN` | 3つ目の Cloudflare アカウント。プロバイダー `cloudflare3` として画像生成に参加し、無料枠はアカウントごとに別になる |
+| `CLOUDFLARE<n>_ACCOUNT_ID` / `CLOUDFLARE<n>_API_TOKEN` | （任意）2〜10個目の Cloudflare アカウント（n=2〜10）。プロバイダー `cloudflare<n>` として画像生成に参加し、無料枠はアカウントごとに別になる。最大10アカウントまで |
+| `BOOTH_ADMIN_PASSWORD` | （任意）総管理画面のパスワードを変更したいときだけ設定する |
 | `CLOUDFLARE_AI_MODEL` | 任意。既定は `@cf/black-forest-labs/flux-1-schnell` |
 
 トークン作成：Cloudflare Dashboard → **My Profile → API Tokens → Create Token** で「Workers AI」権限を含むトークンを発行してください。

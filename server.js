@@ -41,15 +41,22 @@ const GEMINI_IMAGE_MODELS = [
   process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
   'gemini-3.1-flash-image',
 ];
-const CF_ACCOUNT_ID = process.env.CLOUDFLARE_ACCOUNT_ID || '';
-const CF_API_TOKEN = process.env.CLOUDFLARE_API_TOKEN || '';
-// 2つ目の Cloudflare アカウント (任意)。無料枠はアカウントごとに別なので、
-// 別のプロバイダー (cloudflare2) として参加させると画像生成の上限を増やせる
-const CF2_ACCOUNT_ID = process.env.CLOUDFLARE2_ACCOUNT_ID || '';
-const CF2_API_TOKEN = process.env.CLOUDFLARE2_API_TOKEN || '';
-// 3つ目の Cloudflare アカウント (任意)。プロバイダー cloudflare3 として参加する
-const CF3_ACCOUNT_ID = process.env.CLOUDFLARE3_ACCOUNT_ID || '';
-const CF3_API_TOKEN = process.env.CLOUDFLARE3_API_TOKEN || '';
+// Cloudflare アカウントは最大10個まで使える。無料枠はアカウントごとに別なので、
+// 複数つなぐと画像生成の上限が増える。1つ目: CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN、
+// n個目 (2〜10): CLOUDFLARE<n>_ACCOUNT_ID / CLOUDFLARE<n>_API_TOKEN
+const CF_ACCOUNTS = [];
+for (let n = 1; n <= 10; n++) {
+  const suffix = n === 1 ? '' : String(n);
+  CF_ACCOUNTS.push({
+    key: n === 1 ? 'cloudflare' : `cloudflare${n}`,
+    n,
+    id: process.env[`CLOUDFLARE${suffix}_ACCOUNT_ID`] || '',
+    token: process.env[`CLOUDFLARE${suffix}_API_TOKEN`] || '',
+  });
+}
+const CF_ACCOUNT_BY_KEY = Object.fromEntries(CF_ACCOUNTS.map((a) => [a.key, a]));
+const CF_ACCOUNT_ID = CF_ACCOUNTS[0].id;
+const CF_API_TOKEN = CF_ACCOUNTS[0].token;
 // 2つ目の Pollinations トークン (任意)。プロバイダー pollinations2 として参加する。
 // トークンごとに上限が別になる。キーなしの複製は意味がないため、未設定なら使わない
 const POLLINATIONS2_TOKEN = process.env.POLLINATIONS2_TOKEN || '';
@@ -64,7 +71,7 @@ const HORDE_API_BASE = process.env.HORDE_API_BASE || 'https://stablehorde.net';
 const HORDE_MAX_WAIT_MS = Number(process.env.HORDE_MAX_WAIT_MS) || 150000;
 const HORDE_TEXT_MAX_WAIT_MS = Number(process.env.HORDE_TEXT_MAX_WAIT_MS) || 240000;
 // 画像生成APIの試行順 (環境変数 IMAGE_PROVIDER_ORDER で変更可: cloudflare / pollinations / horde / gemini)
-const IMAGE_PROVIDER_ORDER = (process.env.IMAGE_PROVIDER_ORDER || 'cloudflare,cloudflare2,cloudflare3,pollinations,pollinations2,horde,gemini')
+const IMAGE_PROVIDER_ORDER = (process.env.IMAGE_PROVIDER_ORDER || 'cloudflare,cloudflare2,cloudflare3,cloudflare4,cloudflare5,cloudflare6,cloudflare7,cloudflare8,cloudflare9,cloudflare10,pollinations,pollinations2,horde,gemini')
   .split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
 // 優先候補がこの時間 (既定120秒) たっても終わらない場合、止めずに予備候補を並列で開始し、
 // 先に終わった方を採用する (敗者は中止する)。IMAGE_RACE_STAGGER_MS で変更可。
@@ -90,10 +97,11 @@ function makeCombinedSignal(externalSignal, timeoutMs) {
 
 // 設定画面から変更できる実行時設定。初期値は環境変数、変更は /tmp に保存され、
 // サーバーの再起動で環境変数の初期値に戻る。
-const IMAGE_PROVIDER_KEYS = ['cloudflare', 'cloudflare2', 'cloudflare3', 'pollinations', 'pollinations2', 'horde', 'gemini'];
+const IMAGE_PROVIDER_KEYS = [...CF_ACCOUNTS.map((a) => a.key), 'pollinations', 'pollinations2', 'horde', 'gemini'];
 // 保存された並び順に無いプロバイダーを補う。2つ目のAPI (cloudflare2 / pollinations2) は
 // 末尾ではなく、1つ目の直後に入れる (末尾に足すと Gemini画像より後ろになってしまうため)
-const PROVIDER_INSERT_AFTER = { cloudflare2: 'cloudflare', cloudflare3: 'cloudflare2', pollinations2: 'pollinations' };
+const PROVIDER_INSERT_AFTER = { pollinations2: 'pollinations' };
+for (let n = 2; n <= 10; n++) PROVIDER_INSERT_AFTER[`cloudflare${n}`] = n === 2 ? 'cloudflare' : `cloudflare${n - 1}`;
 function completeProviderOrder(order) {
   const out = [...order];
   for (const k of IMAGE_PROVIDER_KEYS) {
@@ -107,11 +115,12 @@ function completeProviderOrder(order) {
 // 展示の速さはスライダー値 1〜100 (20 が従来の1倍)。倍率は (値/20)^2 で、100 = 25倍
 const runtimeSettings = {
   imageOrder: IMAGE_PROVIDER_ORDER.filter((p) => IMAGE_PROVIDER_KEYS.includes(p)),
-  imageEnabled: { cloudflare: true, cloudflare2: true, cloudflare3: true, pollinations: false, pollinations2: false, horde: false, gemini: false },
+  imageEnabled: Object.fromEntries(IMAGE_PROVIDER_KEYS.map((k) => [k, k.startsWith('cloudflare')])),
   raceStaggerMs: IMAGE_RACE_STAGGER_MS,
   // 全端末共通の設定 (端末ごとの保存ではなくサーバーに保存し、全端末へ配る)
   furigana: true,
   wakeLock: false,
+  sound: true,
   // 展示 (回転寿司) の設定。総管理画面から変更し、全端末が /api/status 経由で受け取る
   showcase: { rows: 2, max: 60, speed: 20, cutin: true, paused: false, theme: 'neon' },
 };
@@ -165,6 +174,7 @@ function applySettingsPayload(saved) {
   }
   if (typeof saved.furigana === 'boolean') runtimeSettings.furigana = saved.furigana;
   if (typeof saved.wakeLock === 'boolean') runtimeSettings.wakeLock = saved.wakeLock;
+  if (typeof saved.sound === 'boolean') runtimeSettings.sound = saved.sound;
   if (saved.showcase) {
     runtimeSettings.showcase = sanitizeShowcase(saved.showcase, runtimeSettings.showcase);
   }
@@ -195,7 +205,7 @@ function saveRuntimeSettings() {
 // ============ カード生成数の統計 (/tmp 保存。再起動でリセット) ============
 const STATS_FILE = '/tmp/booth-stats.json';
 const RARITY_KEYS = ['N', 'R', 'SR', 'UR', 'LR'];
-const boothStats = { total: 0, customer: 0, samples: 0, today: 0, todayDate: '', regen: 0, byRarity: { N: 0, R: 0, SR: 0, UR: 0, LR: 0 }, byHour: Array(24).fill(0), byProvider: { cloudflare: 0, cloudflare2: 0, cloudflare3: 0, pollinations: 0, pollinations2: 0, horde: 0, gemini: 0 } };
+const boothStats = { total: 0, customer: 0, samples: 0, today: 0, todayDate: '', regen: 0, byRarity: { N: 0, R: 0, SR: 0, UR: 0, LR: 0 }, byHour: Array(24).fill(0), byProvider: Object.fromEntries(IMAGE_PROVIDER_KEYS.map((k) => [k, 0])) };
 function jstToday() { return new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10); }
 function saveStats() { try { fs.writeFileSync(STATS_FILE, JSON.stringify(boothStats)); } catch (_) { /* 保存できなくても動作は続ける */ } }
 (function loadStats() {
@@ -216,7 +226,7 @@ function rolloverStatsIfNeeded() {
     boothStats.today = 0;
     boothStats.todayDate = jstToday();
     boothStats.byHour = Array(24).fill(0);
-    boothStats.byProvider = { cloudflare: 0, cloudflare2: 0, cloudflare3: 0, pollinations: 0, pollinations2: 0, horde: 0, gemini: 0 };
+    boothStats.byProvider = Object.fromEntries(IMAGE_PROVIDER_KEYS.map((k) => [k, 0]));
   }
 }
 function countProviderImage(providerKey) {
@@ -809,15 +819,6 @@ async function cloudflareImage(imagePrompt, externalSignal, account) {
   return `data:image/png;base64,${buf.toString('base64')}`;
 }
 
-// 2つ目の Cloudflare アカウントで画像生成する (プロバイダーキー: cloudflare2)
-async function cloudflare2Image(imagePrompt, externalSignal) {
-  return cloudflareImage(imagePrompt, externalSignal, { id: CF2_ACCOUNT_ID, token: CF2_API_TOKEN, tag: 'cloudflare2' });
-}
-
-// 3つ目の Cloudflare アカウントで画像生成する (プロバイダーキー: cloudflare3)
-async function cloudflare3Image(imagePrompt, externalSignal) {
-  return cloudflareImage(imagePrompt, externalSignal, { id: CF3_ACCOUNT_ID, token: CF3_API_TOKEN, tag: 'cloudflare3' });
-}
 
 /**
  * Pollinations で画像生成する (キー不要)。URLにプロンプトを入れるGET方式。
@@ -918,13 +919,17 @@ async function hordeImage(imagePrompt, externalSignal) {
  * 戻り値: { image, provider, errors: { cloudflare, pollinations, horde, gemini } }
  */
 async function generateImageWithFallbacks(imagePrompt, onProviderStart) {
-  const errors = { cloudflare: '', cloudflare2: '', cloudflare3: '', pollinations: '', pollinations2: '', horde: '', gemini: '' };
-  const providerFns = { cloudflare: cloudflareImage, cloudflare2: cloudflare2Image, cloudflare3: cloudflare3Image, pollinations: pollinationsImage, pollinations2: pollinations2Image, horde: hordeImage, gemini: geminiImage };
-  const providerNames = { cloudflare: 'cloudflare-workers-ai', cloudflare2: 'cloudflare-workers-ai-2', cloudflare3: 'cloudflare-workers-ai-3', pollinations: 'pollinations', pollinations2: 'pollinations-2', horde: 'ai-horde', gemini: 'gemini-image' };
+  const errors = Object.fromEntries(IMAGE_PROVIDER_KEYS.map((k) => [k, '']));
+  const providerFns = { pollinations: pollinationsImage, pollinations2: pollinations2Image, horde: hordeImage, gemini: geminiImage };
+  for (const acct of CF_ACCOUNTS) {
+    providerFns[acct.key] = (p, sig) => cloudflareImage(p, sig, { id: acct.id, token: acct.token, tag: acct.key });
+  }
+  const providerNames = { pollinations: 'pollinations', pollinations2: 'pollinations-2', horde: 'ai-horde', gemini: 'gemini-image' };
+  for (const acct of CF_ACCOUNTS) {
+    providerNames[acct.key] = acct.n === 1 ? 'cloudflare-workers-ai' : `cloudflare-workers-ai-${acct.n}`;
+  }
   const emptyErrors = {
-    cloudflare: 'Cloudflareが画像を返しませんでした',
-    cloudflare2: 'Cloudflare 2が画像を返しませんでした',
-    cloudflare3: 'Cloudflare 3が画像を返しませんでした',
+    ...Object.fromEntries(CF_ACCOUNTS.map((a) => [a.key, a.n === 1 ? 'Cloudflareが画像を返しませんでした' : `Cloudflare ${a.n}が画像を返しませんでした`])),
     pollinations: 'Pollinationsが画像を返しませんでした',
     pollinations2: 'Pollinations 2が画像を返しませんでした',
     horde: 'Hordeが画像を返しませんでした',
@@ -934,9 +939,8 @@ async function generateImageWithFallbacks(imagePrompt, onProviderStart) {
   for (const provider of runtimeSettings.imageOrder) {
     if (!providerFns[provider]) continue;
     if (runtimeSettings.imageEnabled[provider] === false) { errors[provider] = '設定でオフになっています'; continue; }
-    if (provider === 'cloudflare' && (!CF_ACCOUNT_ID || !CF_API_TOKEN)) { errors.cloudflare = 'Cloudflare未設定'; continue; }
-    if (provider === 'cloudflare2' && (!CF2_ACCOUNT_ID || !CF2_API_TOKEN)) { errors.cloudflare2 = 'Cloudflare 2未設定'; continue; }
-    if (provider === 'cloudflare3' && (!CF3_ACCOUNT_ID || !CF3_API_TOKEN)) { errors.cloudflare3 = 'Cloudflare 3未設定'; continue; }
+    const cfAcct = CF_ACCOUNT_BY_KEY[provider];
+    if (cfAcct && (!cfAcct.id || !cfAcct.token)) { errors[provider] = cfAcct.n === 1 ? 'Cloudflare未設定' : `Cloudflare ${cfAcct.n}未設定`; continue; }
     if (provider === 'pollinations2' && !POLLINATIONS2_TOKEN) { errors.pollinations2 = 'Pollinations 2未設定 (トークンが必要)'; continue; }
     if (provider === 'gemini' && !GEMINI_API_KEY) { errors.gemini = 'Gemini未設定'; continue; }
     runnable.push(provider);
@@ -1649,8 +1653,8 @@ app.get('/api/status', (req, res) => {
     ok: true,
     hasApiKey: Boolean(GEMINI_API_KEY),
     hasCloudflare: Boolean(CF_ACCOUNT_ID && CF_API_TOKEN),
-    hasCloudflare2: Boolean(CF2_ACCOUNT_ID && CF2_API_TOKEN),
-    hasCloudflare3: Boolean(CF3_ACCOUNT_ID && CF3_API_TOKEN),
+    hasCloudflare2: Boolean(CF_ACCOUNTS[1].id && CF_ACCOUNTS[1].token),
+    hasCloudflare3: Boolean(CF_ACCOUNTS[2].id && CF_ACCOUNTS[2].token),
     imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : 'pollinations',
     imageProviders: IMAGE_PROVIDER_ORDER,
     furiganaApi: furiganaReady,
@@ -1660,6 +1664,7 @@ app.get('/api/status', (req, res) => {
     showcase: runtimeSettings.showcase,
     furigana: runtimeSettings.furigana,
     wakeLock: runtimeSettings.wakeLock,
+    sound: runtimeSettings.sound,
     clientVersion: CLIENT_VERSION,
     forceReloadAt,
     announce,
@@ -1694,7 +1699,7 @@ app.post('/api/generate-card', async (req, res) => {
       config = {
         name: String(ai.name).slice(0, 24),
         specialMove: String(ai.specialMove || 'キラキラ・アタック').slice(0, 30),
-        profile: String(ai.profile || '').slice(0, 60),
+        profile: String(ai.profile || ai.description || '').trim().slice(0, 60) || fallbackConfig(role, features, rarity).profile,
         badge: String(ai.badge || 'STAR').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 10) || 'STAR',
       };
     } else {
@@ -1850,6 +1855,12 @@ app.post('/api/cards', async (req, res) => {
   // イラスト単体は保存しない (2026-11-13 ユーザー指定)。
   // 同じidのカードが既にあれば上書きする (画像再生成後の更新で二重登録しないため)
   const existingIdx = cards.findIndex((c) => c.id === card.id);
+  // 解説が空だとカードが「写真だけ」になってしまう。更新時は前の解説を引き継ぎ、
+  // 新規でも空なら汎用の解説を入れる
+  if (!card.profile) {
+    card.profile = existingIdx >= 0 ? String(cards[existingIdx].profile || '') : '';
+    if (!card.profile) card.profile = 'みんなを笑顔にする、ふしぎな力を持つカード。';
+  }
   if (existingIdx >= 0) {
     card.cardNumber = cards[existingIdx].cardNumber;
     cards[existingIdx] = card;
@@ -2139,8 +2150,9 @@ app.get('/api/admin/status', (req, res) => {
     hasApiKey: Boolean(GEMINI_API_KEY),
     geminiTextModels: GEMINI_TEXT_MODELS,
     hasCloudflare: Boolean(CF_ACCOUNT_ID && CF_API_TOKEN),
-    hasCloudflare2: Boolean(CF2_ACCOUNT_ID && CF2_API_TOKEN),
-    hasCloudflare3: Boolean(CF3_ACCOUNT_ID && CF3_API_TOKEN),
+    hasCloudflare2: Boolean(CF_ACCOUNTS[1].id && CF_ACCOUNTS[1].token),
+    hasCloudflare3: Boolean(CF_ACCOUNTS[2].id && CF_ACCOUNTS[2].token),
+    cfAccounts: CF_ACCOUNTS.map((a) => ({ key: a.key, n: a.n, configured: Boolean(a.id && a.token) })),
     cloudflareModel: CF_AI_MODEL,
     hasFilebase: HAS_FILEBASE,
     filebaseBucket: HAS_FILEBASE ? FB_BUCKET : null,
@@ -2155,6 +2167,7 @@ app.get('/api/admin/status', (req, res) => {
     showcase: runtimeSettings.showcase,
     furigana: runtimeSettings.furigana,
     wakeLock: runtimeSettings.wakeLock,
+    sound: runtimeSettings.sound,
     announce,
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
     hasPollinations2: Boolean(POLLINATIONS2_TOKEN),
@@ -2174,6 +2187,27 @@ app.get('/api/admin/status', (req, res) => {
   });
 });
 
+// 管理画面のパスワード確認。既定は 8602 (環境変数 BOOTH_ADMIN_PASSWORD で変更可)。
+// 5回連続で間違えると1分間ロックする
+const ADMIN_PASSWORD = process.env.BOOTH_ADMIN_PASSWORD || '8602';
+const adminAuthState = new Map();
+app.post('/api/admin/auth', (req, res) => {
+  const ip = req.ip || 'unknown';
+  const rec = adminAuthState.get(ip) || { fails: 0, lockedUntil: 0 };
+  if (Date.now() < rec.lockedUntil) {
+    return res.status(429).json({ ok: false, error: 'locked', retryAfterSec: Math.ceil((rec.lockedUntil - Date.now()) / 1000) });
+  }
+  const pw = String((req.body && req.body.password) || '');
+  if (pw === ADMIN_PASSWORD) {
+    adminAuthState.delete(ip);
+    return res.json({ ok: true });
+  }
+  rec.fails += 1;
+  if (rec.fails >= 5) { rec.lockedUntil = Date.now() + 60000; rec.fails = 0; }
+  adminAuthState.set(ip, rec);
+  return res.status(401).json({ ok: false, error: 'wrong password' });
+});
+
 app.post('/api/admin/settings', (req, res) => {
   const body = req.body || {};
   // まず候補を作って検証し、問題なければまとめて反映する (検証NG時に状態を壊さない)
@@ -2183,6 +2217,7 @@ app.post('/api/admin/settings', (req, res) => {
     raceStaggerMs: runtimeSettings.raceStaggerMs,
     furigana: runtimeSettings.furigana,
     wakeLock: runtimeSettings.wakeLock,
+    sound: runtimeSettings.sound,
     showcase: { ...runtimeSettings.showcase },
   };
   if (body.showcase) {
@@ -2206,15 +2241,17 @@ app.post('/api/admin/settings', (req, res) => {
   }
   if (typeof body.furigana === 'boolean') next.furigana = body.furigana;
   if (typeof body.wakeLock === 'boolean') next.wakeLock = body.wakeLock;
+  if (typeof body.sound === 'boolean') next.sound = body.sound;
   runtimeSettings.imageOrder = next.imageOrder;
   runtimeSettings.imageEnabled = next.imageEnabled;
   runtimeSettings.raceStaggerMs = next.raceStaggerMs;
   runtimeSettings.furigana = next.furigana;
   runtimeSettings.wakeLock = next.wakeLock;
+  runtimeSettings.sound = next.sound;
   runtimeSettings.showcase = next.showcase;
   saveRuntimeSettings();
   logAdmin('admin-settings', JSON.stringify(runtimeSettings).slice(0, 240));
-  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, furigana: runtimeSettings.furigana, wakeLock: runtimeSettings.wakeLock, showcase: runtimeSettings.showcase });
+  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, furigana: runtimeSettings.furigana, wakeLock: runtimeSettings.wakeLock, sound: runtimeSettings.sound, showcase: runtimeSettings.showcase });
 });
 
 app.post('/api/admin/test', async (req, res) => {
@@ -2224,53 +2261,23 @@ app.post('/api/admin/test', async (req, res) => {
     results.gemini = await geminiPing();
     logAdmin('admin-test-gemini', JSON.stringify(results.gemini).slice(0, 200));
   }
-  if (target === 'cloudflare' || target === 'all') {
-    if (CF_ACCOUNT_ID && CF_API_TOKEN) {
+  for (const acct of CF_ACCOUNTS) {
+    if (target !== 'all' && target !== acct.key) continue;
+    const envSuffix = acct.n === 1 ? '' : String(acct.n);
+    if (acct.id && acct.token) {
       const started = Date.now();
       try {
-        const img = await cloudflareImage('a tiny cute yellow star character, simple flat illustration, white background');
-        results.cloudflare = img
-          ? { ok: true, latencyMs: Date.now() - started, imageBytes: Math.floor((img.length * 3) / 4) }
-          : { ok: false, reason: 'empty image response' };
+        const img = await cloudflareImage('a tiny cute yellow star character, simple flat illustration, white background', undefined, { id: acct.id, token: acct.token, tag: acct.key });
+        results[acct.key] = img
+          ? { ok: true, configured: true, latencyMs: Date.now() - started, imageBytes: Math.floor((img.length * 3) / 4) }
+          : { ok: false, configured: true, reason: 'empty image response' };
       } catch (err) {
-        results.cloudflare = { ok: false, reason: err.message };
+        results[acct.key] = { ok: false, configured: true, reason: err.message };
       }
     } else {
-      results.cloudflare = { ok: false, reason: 'CLOUDFLARE env vars not set' };
+      results[acct.key] = { ok: false, configured: false, reason: `CLOUDFLARE${envSuffix} env vars not set` };
     }
-    logAdmin('admin-test-cloudflare', JSON.stringify(results.cloudflare).slice(0, 200));
-  }
-  if (target === 'cloudflare2' || target === 'all') {
-    if (CF2_ACCOUNT_ID && CF2_API_TOKEN) {
-      const started = Date.now();
-      try {
-        const img = await cloudflare2Image('a tiny cute yellow star character, simple flat illustration, white background');
-        results.cloudflare2 = img
-          ? { ok: true, latencyMs: Date.now() - started, imageBytes: Math.floor((img.length * 3) / 4) }
-          : { ok: false, reason: 'empty image response' };
-      } catch (err) {
-        results.cloudflare2 = { ok: false, reason: err.message };
-      }
-    } else {
-      results.cloudflare2 = { ok: false, reason: 'CLOUDFLARE2 env vars not set' };
-    }
-    logAdmin('admin-test-cloudflare2', JSON.stringify(results.cloudflare2).slice(0, 200));
-  }
-  if (target === 'cloudflare3' || target === 'all') {
-    if (CF3_ACCOUNT_ID && CF3_API_TOKEN) {
-      const started = Date.now();
-      try {
-        const img = await cloudflare3Image('a tiny cute yellow star character, simple flat illustration, white background');
-        results.cloudflare3 = img
-          ? { ok: true, latencyMs: Date.now() - started, imageBytes: Math.floor((img.length * 3) / 4) }
-          : { ok: false, reason: 'empty image response' };
-      } catch (err) {
-        results.cloudflare3 = { ok: false, reason: err.message };
-      }
-    } else {
-      results.cloudflare3 = { ok: false, reason: 'CLOUDFLARE3 env vars not set' };
-    }
-    logAdmin('admin-test-cloudflare3', JSON.stringify(results.cloudflare3).slice(0, 200));
+    logAdmin(`admin-test-${acct.key}`, JSON.stringify(results[acct.key]).slice(0, 200));
   }
   if (target === 'pollinations' || target === 'all') {
     const started = Date.now();
