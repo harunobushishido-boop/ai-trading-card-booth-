@@ -261,9 +261,10 @@ function listDevices() {
 
 // Filebase (S3互換ストレージ)。学校利用向け: スマホ撮影・ダウンロードの代わりに
 // 完成カードをバケットへ自動保存する。キーはRenderの環境変数でのみ設定する。
-const FB_ACCESS_KEY = process.env.FILEBASE_ACCESS_KEY || '';
-const FB_SECRET_KEY = process.env.FILEBASE_SECRET_KEY || '';
-const FB_BUCKET = process.env.FILEBASE_BUCKET || '';
+// 環境変数の前後の空白・改行 (コピペ混入) で NoSuchBucket や署名エラーになるのを防ぐ
+const FB_ACCESS_KEY = (process.env.FILEBASE_ACCESS_KEY || '').trim();
+const FB_SECRET_KEY = (process.env.FILEBASE_SECRET_KEY || '').trim();
+const FB_BUCKET = (process.env.FILEBASE_BUCKET || '').trim();
 // Filebaseには2つのS3エンドポイントがある (現行: s3.filebase.io / 旧: s3.filebase.com)。
 // コンソールで見えているバケットでも、片方のエンドポイントでは NoSuchBucket になることが
 // あるため、両方を候補に持ち、成功した方を以降使い続ける。FILEBASE_ENDPOINT は
