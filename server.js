@@ -270,9 +270,9 @@ const FB_BUCKET = (process.env.FILEBASE_BUCKET || '').trim();
 // あるため、両方を候補に持ち、成功した方を以降使い続ける。FILEBASE_ENDPOINT は
 // カンマ区切りで複数指定も可 (指定分が優先候補になる)。
 const FB_ENDPOINTS = [...new Set(
-  (process.env.FILEBASE_ENDPOINT || 'https://s3.filebase.io')
-    .split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean)
-    .concat(['https://s3.filebase.io', 'https://s3.filebase.com'])
+  process.env.FILEBASE_ENDPOINT
+    ? process.env.FILEBASE_ENDPOINT.split(',').map((s) => s.trim().replace(/\/$/, '')).filter(Boolean)
+    : ['https://s3.filebase.io', 'https://s3.filebase.com']
 )];
 const FB_ENDPOINT = FB_ENDPOINTS[0];
 let fbActiveEndpoint = FB_ENDPOINTS[0];
@@ -1369,6 +1369,8 @@ async function filebaseListKeys(prefix) {
 }
 
 let peerSyncListFailed = false; // 直近の同期で一覧取得に失敗したか (バックオフ判定用)
+let lastMetaListAt = 0; // 最後に meta/ 一覧を取得した時刻
+const META_LIST_INTERVAL_MS = 20000; // 一覧取得の最小間隔 (R2のClass A等の無料枠対策)
 const knownRemoteMetas = new Map(); // id -> LastModified (Filebase上で確認済みの版)
 const pendingMetaWrites = new Map(); // id -> 書き込み開始時刻 (自分の書き込み中は削除判定しない)
 
@@ -1435,6 +1437,9 @@ async function peerSyncOnce() {
       }
     }
     if (!fbRestoreDone) return;
+    // 一覧取得は間隔を空ける (設定・お知らせの取り込みは毎回行う)
+    if (Date.now() - lastMetaListAt < META_LIST_INTERVAL_MS) return;
+    lastMetaListAt = Date.now();
     // カード: meta/ の一覧と手元を比べる
     const listing = await filebaseListKeys(FB_META_PREFIX);
     if (!listing) { peerSyncListFailed = true; return; } // 一覧が取れないときは削除判定をしない (誤削除防止)
@@ -2444,11 +2449,11 @@ app.listen(PORT, () => {
     const peerLoop = () => {
       peerSyncOnce().catch(() => {}).finally(() => {
         peerFailStreak = peerSyncListFailed ? peerFailStreak + 1 : 0;
-        const delay = peerFailStreak === 0 ? 2000 : Math.min(30000, 2000 * (2 ** peerFailStreak));
+        const delay = peerFailStreak === 0 ? 5000 : Math.min(30000, 5000 * (2 ** peerFailStreak));
         setTimeout(peerLoop, delay);
       });
     };
-    setTimeout(peerLoop, 2000);
+    setTimeout(peerLoop, 5000);
   }
   console.log(`AI Trading Card Booth listening on port ${PORT}`);
   console.log(`Gemini API key: ${GEMINI_API_KEY ? 'configured' : 'not set (fallback mode)'}`);

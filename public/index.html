@@ -894,15 +894,15 @@
       <section data-cpanel="danger" class="bg-slate-900 border border-red-500/40 rounded-2xl p-4">
         <h3 class="font-display font-black text-sm text-red-300 tracking-wider mb-3">⚠️ データの削除</h3>
         <p class="text-xs font-bold text-slate-200 mb-1.5">展示のリセット</p>
-        <p class="text-[11px] text-slate-400 mb-2">全端末の展示をリセットします。Filebaseのデータも一緒に消えます。</p>
+        <p class="text-[11px] text-slate-400 mb-2">全端末の展示をリセットします。ストレージのデータも一緒に消えます。</p>
         <div class="flex gap-2 mb-4">
           <button id="btn-console-reset-samples" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">サンプル3枚に戻す</button>
           <button id="btn-console-reset-empty" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95">カードを全て消す</button>
           <button id="btn-console-reset-confirm" type="button" class="hidden flex-1 py-2.5 rounded-xl font-bold text-xs bg-red-600 hover:bg-red-500 text-white shadow-md transition active:scale-95">本当に実行する</button>
         </div>
-        <p class="text-xs font-bold text-slate-200 mb-1.5">Filebaseのデータ全削除</p>
-        <p class="text-[11px] text-slate-400 mb-2">Filebaseに保存されたカード画像データを全て削除します（展示中のカード表示は残ります）。</p>
-        <button id="btn-purge-filebase" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95">Filebaseのデータを全て消す</button>
+        <p class="text-xs font-bold text-slate-200 mb-1.5">ストレージのデータ全削除</p>
+        <p class="text-[11px] text-slate-400 mb-2">ストレージに保存されたカード画像データを全て削除します（展示中のカード表示は残ります）。</p>
+        <button id="btn-purge-filebase" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95">ストレージのデータを全て消す</button>
         <button id="btn-purge-filebase-confirm" type="button" class="hidden w-full py-2.5 rounded-xl font-bold text-sm bg-red-600 hover:bg-red-500 text-white shadow-md transition active:scale-95">本当に削除する（取り消せません）</button>
       </section>
     </div>
@@ -2477,9 +2477,9 @@
           targetCard.storageSaved = true;
           if (data.storage === 'filebase') {
             targetCard.filebaseCardUrl = data.url;
-            showToast('カードをストレージ(Filebase)に保存しました！', 'success');
+            showToast('カードをストレージに保存しました！', 'success');
           } else {
-            showToast('サーバーに保存しました（Filebaseは未設定だよ）', 'info');
+            showToast('サーバーに保存しました（ストレージは未設定だよ）', 'info');
           }
         } catch (err) {
           console.warn('ストレージ保存に失敗:', err.message);
@@ -3929,7 +3929,7 @@
               const line = (label, v) => v
                 ? `${label}: ${v.ok ? 'OK' : 'NG'}${v.model ? ` (${v.model})` : ''}${typeof v.latencyMs === 'number' ? ` ${v.latencyMs}ms` : ''}${v.ok ? '' : ` — ${v.reason || ''}`}`
                 : `${label}: 未実行`;
-              testOut.textContent = [line('Gemini', r.gemini), line('Cloudflare（画像生成）', r.cloudflare), ...(() => { const arr = []; for (let n = 2; n <= 10; n++) { const rr = r[`cloudflare${n}`]; if (rr && rr.configured !== false) arr.push(line(`Cloudflare ${n}（画像生成）`, rr)); } return arr; })(), line('Pollinations（予備の画像生成）', r.pollinations), line('Filebase', r.filebase)].join('\n');
+              testOut.textContent = [line('Gemini', r.gemini), line('Cloudflare（画像生成）', r.cloudflare), ...(() => { const arr = []; for (let n = 2; n <= 10; n++) { const rr = r[`cloudflare${n}`]; if (rr && rr.configured !== false) arr.push(line(`Cloudflare ${n}（画像生成）`, rr)); } return arr; })(), line('Pollinations（予備の画像生成）', r.pollinations), line('ストレージ', r.filebase)].join('\n');
             } catch (err) {
               testOut.textContent = `テスト失敗: ${err.message}（サーバーに接続できていません）`;
             } finally {
@@ -4125,7 +4125,7 @@
                 body: '{}'
               });
               const data = await res.json().catch(() => ({}));
-              showToast(`Filebaseのデータを削除しました（${data.deleted || 0}/${data.attempted || 0}件）`, 'success');
+              showToast(`ストレージのデータを削除しました（${data.deleted || 0}/${data.attempted || 0}件）`, 'success');
             } catch (err) {
               showToast('Filebaseの削除に失敗しました。サーバー接続を確認してください', 'error');
             } finally {
@@ -4166,7 +4166,7 @@
               a.configured
                 ? (a.n === 1 ? `モデル: ${d.cloudflareModel}` : `${a.n}つ目のアカウント（無料枠はアカウントごとに別）`)
                 : `CLOUDFLARE${a.n === 1 ? '' : a.n}_ACCOUNT_ID / API_TOKEN 未設定`)),
-            adminRow('Filebase（カード保存）', d.hasFilebase, d.hasFilebase ? `バケット: ${d.filebaseBucket}` : 'FILEBASE 系の環境変数が未設定（保存はサーバー内のみ）'),
+            adminRow('ストレージ（カード保存）', d.hasFilebase, d.hasFilebase ? `バケット: ${d.filebaseBucket}` : 'FILEBASE 系の環境変数が未設定（保存はサーバー内のみ）'),
             adminRow('保存できているカード', d.cardsWithFilebaseUrl > 0, `全${d.cardCount}枚中 ${d.cardsWithFilebaseUrl}枚にFilebaseのURLあり`),
             adminRow('画像プロバイダー', null, d.imageProvider),
             adminRow('現在のお知らせ', Boolean(d.announce && d.announce.text), d.announce && d.announce.text ? `「${d.announce.text}」（${Math.max(0, Math.round((Date.now() - d.announce.at) / 60000))}分前に送信）` : 'まだ送られていません'),

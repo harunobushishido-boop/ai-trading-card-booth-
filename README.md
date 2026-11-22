@@ -113,8 +113,23 @@ Cloudflare が制限や障害で使えないときの切替先です。キー不
 | `FILEBASE_ACCESS_KEY` | 発行したアクセスキー |
 | `FILEBASE_SECRET_KEY` | 発行したシークレットキー |
 | `FILEBASE_BUCKET` | 作成したバケット名 |
-| `FILEBASE_ENDPOINT` | 任意。既定は `https://s3.filebase.com` |
+| `FILEBASE_ENDPOINT` | 任意。既定は Filebase（`https://s3.filebase.io`）。指定した場合はその接続先だけを使う |
+| `FILEBASE_REGION` | 任意。既定は `us-east-1`（R2 では `auto`） |
 | `BOOTH_NODE_ID` | 任意。同じリポジトリから複数のサーバーを立てるときの識別名（管理画面の表示用。例：`A`） |
+
+### Cloudflare R2 を使う場合
+
+ストレージは S3 互換なら差し替えできます。R2 では、ダッシュボードで R2 を有効化してバケットを作成し、R2 用 API トークン（Object Read & Write）の Access Key ID / Secret Access Key を発行して、3つの Render サービス全てに以下を設定します。
+
+| Key | Value |
+|---|---|
+| `FILEBASE_ENDPOINT` | `https://<CloudflareアカウントID>.r2.cloudflarestorage.com` |
+| `FILEBASE_ACCESS_KEY` | R2 トークンの Access Key ID |
+| `FILEBASE_SECRET_KEY` | R2 トークンの Secret Access Key |
+| `FILEBASE_BUCKET` | R2 のバケット名 |
+| `FILEBASE_REGION` | `auto` |
+
+サーバー間同期は、設定・お知らせの取得が約5秒ごと、カード一覧の取得が約20秒ごとです（R2 無料枠の Class A 100万回/月に収まる設計）。カードが他のサーバーに届くまで最大で20秒ほどかかります。
 
 設定すると `/api/status` の `storage` が `filebase` になり、カード完成時に自動でアップロードされます。未設定の場合は従来どおりサーバーの `/tmp` にのみ保存されます。
 
