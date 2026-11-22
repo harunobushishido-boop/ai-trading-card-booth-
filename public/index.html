@@ -1597,9 +1597,9 @@
         ctx.clearRect(0, 0, W, H);
 
         // Filebaseから復元したカードは、完成済みPNG (枠・文字まで焼き込み済み) を全面に描く
-        if (card.restoredComposite && card.imageDataUrl) {
+        if ((card.restoredComposite && card.imageDataUrl) || card.compositeDataUrl) {
           try {
-            const fullImg = await loadImageAsync(card.imageDataUrl);
+            const fullImg = await loadImageAsync(card.compositeDataUrl || card.imageDataUrl);
             ctx.drawImage(fullImg, 0, 0, W, H);
             return;
           } catch (_) { /* 読めなければ通常の描画にフォールバック */ }
@@ -1926,6 +1926,178 @@
       }
 
       // ===================================================================
+      // 端末キャッシュ (IndexedDB) + ハブ同期
+      // 正本はこの端末の IndexedDB。サーバーは中継ハブで、再起動で空になっても
+      // データを持つ端末が再シードして復旧する。競合は updatedAt の新しい方、
+      // 削除は tombstone で伝播させる。BOOTH_STORAGE=filebase のサーバーでは無効。
+      // ===================================================================
+      const HubSync = (() => {
+        let enabled = false;
+        let readyPromise = null;
+        let db = null;
+        let lastRev = 0;
+        const localCards = new Map();
+        const localTombs = new Map();
+        let settingsCache = null;
+        let pullInFlight = false;
+
+        function idbOpen() {
+          return new Promise((resolve, reject) => {
+            const req = indexedDB.open('booth-hub', 2);
+            req.onupgradeneeded = () => {
+              const d = req.result;
+              if (!d.objectStoreNames.contains('cards')) d.createObjectStore('cards', { keyPath: 'id' });
+              if (!d.objectStoreNames.contains('tombstones')) d.createObjectStore('tombstones', { keyPath: 'id' });
+              if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv', { keyPath: 'key' });
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+        }
+        function idbReq(req) { return new Promise((resolve, reject) => { req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); }); }
+        function store(name, mode) { return db.transaction(name, mode).objectStore(name); }
+        async function dbAll(name) { if (!db) return []; return idbReq(store(name, 'readonly').getAll()); }
+        async function dbPut(name, value) { if (!db) return; await idbReq(store(name, 'readwrite').put(value)); }
+        async function dbDelete(name, key) { if (!db) return; await idbReq(store(name, 'readwrite').delete(key)); }
+        async function kvGet(key) { if (!db) return null; const row = await idbReq(store('kv', 'readonly').get(key)); return row ? row.value : null; }
+        async function kvSet(key, value) { if (!db) return; await dbPut('kv', { key, value }); }
+
+        async function init() {
+          if (readyPromise) return readyPromise;
+          readyPromise = (async () => {
+            try {
+              const res = await fetch('/api/status');
+              if (res.ok) {
+                const data = await res.json();
+                enabled = data.storageMode === 'device';
+                if (enabled) cacheSettings(data);
+              }
+            } catch (_) { /* サーバー未接続なら端末キャッシュは使わず従来動作 */ }
+            if (!enabled || !window.indexedDB) { enabled = false; return false; }
+            try {
+              db = await idbOpen();
+              for (const card of await dbAll('cards')) if (card && card.id) localCards.set(card.id, card);
+              for (const t of await dbAll('tombstones')) if (t && t.id) localTombs.set(t.id, t);
+              lastRev = Number(await kvGet('lastRev')) || 0;
+              settingsCache = await kvGet('settingsCache');
+              await pullOnce();
+              setInterval(() => { pullOnce().catch(() => {}); }, 3000);
+              return true;
+            } catch (err) {
+              console.warn('端末キャッシュ初期化に失敗:', err && err.message);
+              enabled = false;
+              return false;
+            }
+          })();
+          return readyPromise;
+        }
+
+        function isEnabled() { return enabled; }
+        function ready() { return init(); }
+        function getCards() {
+          return [...localCards.values()].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+        }
+
+        function cacheSettings(data) {
+          if (!data || !Number.isFinite(data.settingsUpdatedAt)) return;
+          const next = {
+            showcase: data.showcase, furigana: data.furigana, wakeLock: data.wakeLock, sound: data.sound,
+            updatedAt: data.settingsUpdatedAt,
+          };
+          if (!settingsCache || next.updatedAt >= (settingsCache.updatedAt || 0)) {
+            settingsCache = { ...(settingsCache || {}), ...next };
+            kvSet('settingsCache', settingsCache).catch(() => {});
+          }
+        }
+        function cacheFullSettings(settings) {
+          if (!settings || typeof settings !== 'object') return;
+          const updatedAt = Number(settings.updatedAt) || (settingsCache && settingsCache.updatedAt) || 0;
+          settingsCache = { ...(settingsCache || {}), ...settings, updatedAt };
+          kvSet('settingsCache', settingsCache).catch(() => {});
+        }
+
+        async function pullOnce() {
+          if (!enabled || pullInFlight) return false;
+          pullInFlight = true;
+          try {
+            const res = await fetch(`/api/sync/pull?since=${lastRev}`);
+            if (!res.ok) return false;
+            const data = await res.json();
+            if (data.rev < lastRev) {
+              // ハブが再起動して履歴が巻き戻った: 全件取り直す
+              lastRev = 0;
+              pullInFlight = false;
+              return pullOnce();
+            }
+            let changed = false;
+            for (const t of data.tombstones || []) {
+              const prev = localTombs.get(t.id);
+              if (!prev || (t.deletedAt || 0) > (prev.deletedAt || 0)) {
+                localTombs.set(t.id, t);
+                await dbPut('tombstones', t);
+              }
+              const lc = localCards.get(t.id);
+              if (lc && (lc.updatedAt || 0) <= (t.deletedAt || 0)) {
+                localCards.delete(t.id);
+                await dbDelete('cards', t.id);
+                changed = true;
+              }
+            }
+            for (const card of data.cards || []) {
+              const tomb = localTombs.get(card.id);
+              if (tomb && (tomb.deletedAt || 0) >= (card.updatedAt || 0)) continue;
+              const lc = localCards.get(card.id);
+              if (!lc || (card.updatedAt || 0) >= (lc.updatedAt || 0)) {
+                if (!lc || (lc.updatedAt || 0) !== (card.updatedAt || 0) || (lc.compositeDataUrl || '') !== (card.compositeDataUrl || '')) changed = true;
+                localCards.set(card.id, card);
+                await dbPut('cards', card);
+              }
+            }
+            lastRev = data.rev;
+            await kvSet('lastRev', lastRev);
+            // 再シード: ハブが生まれたて (rev=0) で、この端末にデータがあるときだけ
+            if (data.rev === 0 && localCards.size > 0) {
+              await pushAll();
+            }
+            return changed;
+          } catch (_) {
+            return false;
+          } finally {
+            pullInFlight = false;
+          }
+        }
+
+        async function pushAll() {
+          const all = getCards();
+          for (let i = 0; i < all.length; i += 3) {
+            try {
+              await fetch('/api/sync/push', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cards: all.slice(i, i + 3) }),
+              });
+            } catch (_) { return; }
+          }
+          try {
+            await fetch('/api/sync/push', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ tombstones: [...localTombs.values()], settings: settingsCache || undefined }),
+            });
+          } catch (_) { /* 次の同期で再送する */ }
+          await pullOnce();
+        }
+
+        async function putLocal(card) {
+          if (!enabled || !card || !card.id) return;
+          const tomb = localTombs.get(card.id);
+          if (tomb && (tomb.deletedAt || 0) >= (card.updatedAt || 0)) return;
+          localCards.set(card.id, card);
+          try { await dbPut('cards', card); } catch (_) { /* 保存できなくても表示は続ける */ }
+        }
+
+        return { init, ready, isEnabled, getCards, pullOnce, putLocal, cacheSettings, cacheFullSettings };
+      })();
+
+      // ===================================================================
       // 9. サーバー通信＆フォールバックストレージ管理
       // ===================================================================
       async function checkServerStatus() {
@@ -1968,6 +2140,9 @@
             console.warn('サーバーへのカード保存をスキップしました:', e.message);
           }
         }
+
+        // 1.5. 端末キャッシュにも正本として保存する
+        await HubSync.putLocal(card);
 
         // 2. BroadcastChannel で別ウィンドウの展示モニターへ即時通知
         if (syncChannel) {
@@ -2478,6 +2653,10 @@
           if (data.storage === 'filebase') {
             targetCard.filebaseCardUrl = data.url;
             showToast('カードをストレージに保存しました！', 'success');
+          } else if (data.storage === 'device-hub') {
+            targetCard.compositeDataUrl = png;
+            await HubSync.putLocal({ ...targetCard });
+            showToast('カードを端末とサーバーに保存しました！', 'success');
           } else {
             showToast('サーバーに保存しました（ストレージは未設定だよ）', 'info');
           }
@@ -2650,6 +2829,7 @@
       function checkClientVersion(data) {
         checkForceReload(data);
         handleAnnounce(data);
+        HubSync.cacheSettings(data);
         // サーバー保存の全端末共通設定を取り込む (端末側の保存にも写して既存の仕組みと揃える)
         if (data && typeof data.furigana === 'boolean') {
           const ba = document.getElementById('booth-app');
@@ -2703,7 +2883,11 @@
       async function fetchAndSyncShowcaseCards(isInitial) {
         let fetchedCards = null;
 
-        if (state.serverAvailable) {
+        if (await HubSync.ready()) {
+          // 端末キャッシュ方式: ハブから差分を取り込み、この端末の正本から表示する
+          await HubSync.pullOnce();
+          fetchedCards = HubSync.getCards();
+        } else if (state.serverAvailable) {
           try {
             const res = await fetch('/api/cards', {
               headers: state.cardsEtag ? { 'If-None-Match': state.cardsEtag } : {},
@@ -3142,6 +3326,7 @@
 
       async function bootstrap() {
         await checkServerStatus();
+        HubSync.init().catch(() => {});
 
         // 新しい版が出たら自動で開き直す (ブース側は5秒ごと、展示側は設定チェックと一緒)
         if (!isShowcaseMode) {
@@ -3703,6 +3888,12 @@
         async function loadConsoleCards() {
           const grid = document.getElementById('console-card-grid');
           if (!grid) return;
+          if (await HubSync.ready()) {
+            await HubSync.pullOnce();
+            consoleCards = HubSync.getCards();
+            renderConsoleCards();
+            return;
+          }
           try {
             const res = await fetch('/api/cards', {
               headers: consoleCardsEtag ? { 'If-None-Match': consoleCardsEtag } : {},
@@ -4158,6 +4349,13 @@
           const res = await fetch('/api/admin/status');
           if (!res.ok) throw new Error(`status ${res.status}`);
           const d = await res.json();
+          if (d && d.imageOrder) {
+            const full = { updatedAt: d.settingsUpdatedAt };
+            for (const k of ['imageOrder', 'imageEnabled', 'raceStaggerMs', 'showcase', 'furigana', 'wakeLock', 'sound']) {
+              if (d[k] !== undefined) full[k] = d[k];
+            }
+            HubSync.cacheFullSettings(full);
+          }
           box.innerHTML = [
             adminRow('Gemini（文章・おすすめ）', d.hasApiKey, d.hasApiKey ? `モデル候補: ${d.geminiTextModels.join(' → ')}` : 'GEMINI_API_KEY 未設定'),
             ...(d.cfAccounts || []).map((a) => adminRow(

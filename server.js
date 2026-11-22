@@ -199,6 +199,7 @@ function persistRuntimeSettingsToTmp() {
 }
 function saveRuntimeSettings() {
   settingsUpdatedAt = Date.now();
+  settingsRev = nextRev();
   persistRuntimeSettingsToTmp();
   scheduleFilebaseSettingsSync();
 }
@@ -278,6 +279,13 @@ const FB_ENDPOINT = FB_ENDPOINTS[0];
 let fbActiveEndpoint = FB_ENDPOINTS[0];
 const FB_REGION = process.env.FILEBASE_REGION || 'us-east-1';
 const HAS_FILEBASE = Boolean(FB_ACCESS_KEY && FB_SECRET_KEY && FB_BUCKET);
+// 保存方式: 'device' (既定) = 端末キャッシュ方式。サーバーは中継ハブとして動き、
+// 正本は各端末の IndexedDB が持つ。'filebase' = 従来の Filebase 共有方式。
+const STORAGE_MODE = String(process.env.BOOTH_STORAGE || 'device').toLowerCase() === 'filebase' ? 'filebase' : 'device';
+const USE_FILEBASE = HAS_FILEBASE && STORAGE_MODE === 'filebase';
+let hubRevision = 0; // ハブの変更通し番号 (端末同期の差分取得に使う)
+let settingsRev = 0; // 設定が最後に変わったときの hubRevision
+function nextRev() { hubRevision += 1; return hubRevision; }
 // カード一覧のメタデータを Filebase に保存する際のキー。再起動時にここから復元する
 const FB_INDEX_KEY = 'index/cards.json';
 const FB_SETTINGS_KEY = 'index/settings.json';
@@ -527,6 +535,30 @@ function saveImageFile(cardId, dataUrl) {
 }
 
 let cards = loadCards();
+
+// ===== 端末キャッシュ方式: 中継ハブの削除記録 (tombstone) =====
+// 削除は tombstone として全端末に伝播させる (古い複製が復活しないように)
+const cardTombstones = new Map(); // id -> { id, deletedAt, rev }
+const HUB_TOMBSTONE_FILE = '/tmp/booth-tombstones.json';
+function persistTombstones() {
+  try { fs.writeFileSync(HUB_TOMBSTONE_FILE, JSON.stringify([...cardTombstones.values()].slice(-500))); } catch (_) { /* 保存できなくても動作は続ける */ }
+}
+try {
+  for (const t of JSON.parse(fs.readFileSync(HUB_TOMBSTONE_FILE, 'utf8'))) {
+    if (t && t.id) cardTombstones.set(t.id, { id: t.id, deletedAt: Number(t.deletedAt) || 0, rev: Number(t.rev) || 0 });
+  }
+} catch (_) { /* 削除記録がなければ空で始める */ }
+function touchCard(card) { card.updatedAt = Date.now(); card.hubRev = nextRev(); }
+function addTombstone(id) {
+  const t = { id, deletedAt: Date.now(), rev: nextRev() };
+  cardTombstones.set(id, t);
+  persistTombstones();
+  return t;
+}
+for (const c of cards) {
+  if (!Number.isFinite(c.hubRev)) c.hubRev = 0;
+  if (!Number.isFinite(c.updatedAt)) c.updatedAt = c.createdAt || 0;
+}
 
 /* ------------------------------- レアリティ査定 ------------------------------- */
 
@@ -1186,13 +1218,13 @@ async function filebaseGetObject(key) {
 
 /** カード一覧のメタデータ (画像データ自体は除く) を Filebase の index/cards.json に同期する */
 function scheduleFilebaseIndexSync() {
-  if (!HAS_FILEBASE || !fbRestoreDone) return;
+  if (!USE_FILEBASE || !fbRestoreDone) return;
   if (fbIndexTimer) clearTimeout(fbIndexTimer);
   fbIndexTimer = setTimeout(() => { syncFilebaseIndexNow().catch(() => {}); }, 800);
 }
 
 async function syncFilebaseIndexNow() {
-  if (!HAS_FILEBASE || !fbRestoreDone) return;
+  if (!USE_FILEBASE || !fbRestoreDone) return;
   const meta = cards.filter((c) => !c.sample).map((c) => {
     const copy = { ...c };
     delete copy.image;
@@ -1206,20 +1238,20 @@ async function syncFilebaseIndexNow() {
 
 /** 変更した設定 (API・展示・お知らせ等) を Filebase の index/settings.json に同期する */
 function scheduleFilebaseSettingsSync() {
-  if (!HAS_FILEBASE || !fbSettingsRestoreDone) return;
+  if (!USE_FILEBASE || !fbSettingsRestoreDone) return;
   if (fbSettingsTimer) clearTimeout(fbSettingsTimer);
   fbSettingsTimer = setTimeout(() => { syncSettingsToFilebaseNow().catch(() => {}); }, 800);
 }
 
 async function syncSettingsToFilebaseNow() {
-  if (!HAS_FILEBASE || !fbSettingsRestoreDone) return;
+  if (!USE_FILEBASE || !fbSettingsRestoreDone) return;
   await filebasePutWithRetry(FB_SETTINGS_KEY, Buffer.from(JSON.stringify(settingsPayload()), 'utf8'), 'application/json');
   logAdmin('filebase-settings', '設定をFilebaseに保存しました');
 }
 
 /** 起動時: Filebase に保存された設定を復元する (Render再起動で設定が初期値に戻らないように) */
 async function restoreSettingsFromFilebase() {
-  if (!HAS_FILEBASE) { fbSettingsRestoreDone = true; return; }
+  if (!USE_FILEBASE) { fbSettingsRestoreDone = true; return; }
   try {
     const buf = await filebaseGetObject(FB_SETTINGS_KEY);
     if (buf) {
@@ -1250,7 +1282,7 @@ async function restoreSettingsFromFilebase() {
  * 復元したカードは完成PNGがそのまま画像になる (restoredComposite)。
  */
 async function restoreCardsFromFilebase() {
-  if (!HAS_FILEBASE) { fbRestoreDone = true; return; }
+  if (!USE_FILEBASE) { fbRestoreDone = true; return; }
   try {
     const buf = await filebaseGetObject(FB_INDEX_KEY);
     if (!buf) {
@@ -1383,7 +1415,7 @@ function cardMetaPayload(card) {
 }
 
 async function writeCardMeta(card) {
-  if (!HAS_FILEBASE || !fbRestoreDone || !card || !card.id) return;
+  if (!USE_FILEBASE || !fbRestoreDone || !card || !card.id) return;
   if (card.sample) return; // サンプルは Filebase に保存しない
   card.metaUpdatedAt = Date.now();
   pendingMetaWrites.set(card.id, Date.now());
@@ -1397,14 +1429,14 @@ async function writeCardMeta(card) {
 }
 
 async function deleteCardMeta(id) {
-  if (!HAS_FILEBASE || !id) return;
+  if (!USE_FILEBASE || !id) return;
   knownRemoteMetas.delete(id);
   await filebaseDeleteObject(`${FB_META_PREFIX}${id}.json`).catch(() => {});
 }
 
 let peerSyncRunning = false;
 async function peerSyncOnce() {
-  if (!HAS_FILEBASE || peerSyncRunning) return;
+  if (!USE_FILEBASE || peerSyncRunning) return;
   peerSyncRunning = true;
   try {
     // 設定: 他のサーバーで変更された新しい設定を取り込む
@@ -1755,7 +1787,9 @@ app.get('/api/status', (req, res) => {
     imageProviders: IMAGE_PROVIDER_ORDER,
     furiganaApi: furiganaReady,
     hasFilebase: HAS_FILEBASE,
-    storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
+    storage: STORAGE_MODE === 'device' ? 'device-hub' : HAS_FILEBASE ? 'filebase' : 'server-tmp',
+    storageMode: STORAGE_MODE,
+    settingsUpdatedAt,
     cardCount: cards.length,
     showcase: runtimeSettings.showcase,
     furigana: runtimeSettings.furigana,
@@ -1957,6 +1991,7 @@ app.post('/api/cards', async (req, res) => {
     card.profile = existingIdx >= 0 ? String(cards[existingIdx].profile || '') : '';
     if (!card.profile) card.profile = 'みんなを笑顔にする、ふしぎな力を持つカード。';
   }
+  touchCard(card);
   if (existingIdx >= 0) {
     card.cardNumber = cards[existingIdx].cardNumber;
     cards[existingIdx] = card;
@@ -1974,9 +2009,10 @@ app.post('/api/cards', async (req, res) => {
     if (sampleIdx >= 0) {
       const [removed] = cards.splice(sampleIdx, 1);
       removedSampleId = removed.id;
+      addTombstone(removed.id);
       logAdmin('info', `sample-removed id=${removed.id} name=${removed.name} (replaced by customer card)`);
       deleteCardMeta(removed.id).catch(() => {});
-      if (HAS_FILEBASE) {
+      if (USE_FILEBASE) {
         deleteFilebaseObjectsForCards([removed]).catch((err) => console.error('sample filebase delete error:', err.message));
       }
     }
@@ -1995,9 +2031,10 @@ app.post('/api/cards/remove', async (req, res) => {
   const idx = cards.findIndex((c) => c.id === id);
   if (idx < 0) return res.status(404).json({ ok: false, error: 'card not found' });
   const [removed] = cards.splice(idx, 1);
+  addTombstone(removed.id);
   saveCards(cards);
   deleteCardMeta(removed.id).catch(() => {});
-  const fb = HAS_FILEBASE ? await deleteFilebaseObjectsForCards([removed]) : { deleted: 0, attempted: 0 };
+  const fb = USE_FILEBASE ? await deleteFilebaseObjectsForCards([removed]) : { deleted: 0, attempted: 0 };
   if (removed.imageFile) {
     try { fs.unlinkSync(removed.imageFile); } catch (e) { /* 既に無ければ無視 */ }
   }
@@ -2049,6 +2086,13 @@ app.post('/api/cards/image', async (req, res) => {
   if (card.sample) {
     // サンプルは Filebase に保存しない (サーバーのメモリ内だけ)
     return res.json({ ok: true, storage: 'server-tmp', url: null, note: 'sample cards are not stored in Filebase' });
+  }
+  if (STORAGE_MODE === 'device') {
+    // 端末キャッシュ方式: 完成PNGはカードに持たせてハブから全端末へ配る (正本は端末側)
+    card.compositeDataUrl = String((req.body && req.body.png) || '');
+    touchCard(card);
+    saveCards(cards);
+    return res.json({ ok: true, storage: 'device-hub', url: null });
   }
   if (!HAS_FILEBASE) {
     return res.json({ ok: true, storage: 'server-tmp', url: null, note: 'FILEBASE env vars are not set' });
@@ -2223,9 +2267,10 @@ app.post('/api/admin/announce', async (req, res) => {
 app.post('/api/cards/remove-samples', async (req, res) => {
   const removed = cards.filter((c) => c.sample);
   cards = cards.filter((c) => !c.sample);
+  for (const c of removed) addTombstone(c.id);
   saveCards(cards);
   let fb = { deleted: 0, attempted: 0 };
-  if (HAS_FILEBASE && removed.length) {
+  if (USE_FILEBASE && removed.length) {
     fb = await deleteFilebaseObjectsForCards(removed).catch(() => ({ deleted: 0, attempted: removed.length }));
   }
   for (const c of removed) deleteCardMeta(c.id).catch(() => {});
@@ -2254,7 +2299,9 @@ app.get('/api/admin/status', (req, res) => {
     filebaseBucket: HAS_FILEBASE ? FB_BUCKET : null,
     filebaseEndpoint: fbActiveEndpoint,
     filebaseEndpoints: FB_ENDPOINTS,
-    storage: HAS_FILEBASE ? 'filebase' : 'server-tmp',
+    storage: STORAGE_MODE === 'device' ? 'device-hub' : HAS_FILEBASE ? 'filebase' : 'server-tmp',
+    storageMode: STORAGE_MODE,
+    settingsUpdatedAt,
     imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : 'pollinations',
     imageProviders: IMAGE_PROVIDER_ORDER,
     imageOrder: runtimeSettings.imageOrder,
@@ -2387,7 +2434,10 @@ app.post('/api/admin/test', async (req, res) => {
     logAdmin('admin-test-pollinations', JSON.stringify(results.pollinations).slice(0, 200));
   }
   if (target === 'filebase' || target === 'all') {
-    if (HAS_FILEBASE) {
+    if (STORAGE_MODE === 'device') {
+      results.filebase = { ok: true, reason: '端末キャッシュ方式（外部ストレージ不使用）' };
+      logAdmin('admin-test-filebase', JSON.stringify(results.filebase).slice(0, 200));
+    } else if (HAS_FILEBASE) {
       const started = Date.now();
       try {
         const key = 'admin-test/health-check.txt';
@@ -2407,9 +2457,11 @@ app.post('/api/admin/test', async (req, res) => {
 app.post('/api/cards/reset', async (req, res) => {
   const withSamples = Boolean(req.body && req.body.withSamples);
   // リセット時はFilebase上のカード画像も一緒に消す (ウェブサイトから消せるように)
-  const fbResult = HAS_FILEBASE ? await deleteFilebaseObjectsForCards(cards) : { deleted: 0, attempted: 0 };
+  const fbResult = USE_FILEBASE ? await deleteFilebaseObjectsForCards(cards) : { deleted: 0, attempted: 0 };
   for (const c of cards) deleteCardMeta(c.id).catch(() => {});
+  for (const c of cards) addTombstone(c.id);
   cards = withSamples ? sampleCards() : [];
+  for (const c of cards) touchCard(c);
   saveCards(cards);
   for (const c of cards) writeCardMeta(c).catch(() => {});
   res.json({ cards, filebaseDeleted: fbResult.deleted, filebaseAttempted: fbResult.attempted });
@@ -2417,6 +2469,12 @@ app.post('/api/cards/reset', async (req, res) => {
 
 /** Filebaseの保存データだけを全削除する (展示カード自体は残し、保存URLを外す) */
 app.post('/api/cards/purge-filebase', async (req, res) => {
+  if (STORAGE_MODE === 'device') {
+    let cleared = 0;
+    for (const card of cards) { if (card.compositeDataUrl) { delete card.compositeDataUrl; touchCard(card); cleared += 1; } }
+    if (cleared) saveCards(cards);
+    return res.json({ ok: true, deleted: cleared, attempted: cleared, cards, note: 'device mode: cleared hub composites' });
+  }
   if (!HAS_FILEBASE) return res.json({ ok: true, deleted: 0, attempted: 0, note: 'filebase not configured' });
   const result = await deleteFilebaseObjectsForCards(cards);
   await filebaseDeleteObject(FB_INDEX_KEY).catch(() => {});
@@ -2436,6 +2494,108 @@ app.post('/api/cards/purge-filebase', async (req, res) => {
   res.json({ ok: true, deleted: result.deleted, attempted: result.attempted, cards });
 });
 
+// ===== 端末キャッシュ方式: ハブ同期API =====
+// 端末 (正本は各端末の IndexedDB) とハブの間で、カード・削除記録・設定を受け渡す。
+// 差分は hubRevision で管理し、競合は updatedAt の last-write-wins、削除は tombstone で伝える。
+function sanitizePushedCard(raw) {
+  const imageDataUrl = typeof raw.imageDataUrl === 'string' ? raw.imageDataUrl
+    : typeof raw.image === 'string' ? raw.image : null;
+  const card = {
+    id: String(raw.id).slice(0, 80),
+    cardNumber: raw.cardNumber ? String(raw.cardNumber).slice(0, 8) : '',
+    name: String(raw.name).slice(0, 40),
+    rarity: Math.max(1, Math.min(5, Number(raw.rarity) || 1)),
+    rarityCode: String(raw.rarityCode || '').slice(0, 4),
+    specialMove: String(raw.specialMove || '').slice(0, 40),
+    profile: String(raw.profile || '').slice(0, 80) || 'みんなを笑顔にする、ふしぎな力を持つカード。',
+    badge: String(raw.badge || 'STAR').slice(0, 12),
+    sample: Boolean(raw.sample),
+    imagePrompt: String(raw.imagePrompt || '').slice(0, 700),
+    role: String(raw.role || '').slice(0, 120),
+    features: String(raw.features || '').slice(0, 200),
+    styleAndBg: String(raw.styleAndBg || '').slice(0, 200),
+    image: imageDataUrl,
+    imageDataUrl,
+    createdAt: Number(raw.createdAt) || Date.now(),
+    updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || Date.now(),
+  };
+  if (typeof raw.compositeDataUrl === 'string' && raw.compositeDataUrl.length < 6000000) {
+    card.compositeDataUrl = raw.compositeDataUrl;
+  }
+  return card;
+}
+
+app.get('/api/sync/pull', (req, res) => {
+  const since = Math.max(0, Number(req.query.since) || 0);
+  res.json({
+    ok: true,
+    storageMode: STORAGE_MODE,
+    rev: hubRevision,
+    cardsTotal: cards.length,
+    // since=0 は全件返す (起動直後のカードは hubRev=0 で差分に乗らないため)
+    cards: (since === 0 ? cards : cards.filter((c) => (c.hubRev || 0) > since)).map((c) => ({ ...c, image: undefined })),
+    tombstones: [...cardTombstones.values()].filter((t) => since === 0 || t.rev > since),
+    settings: settingsRev > since ? settingsPayload() : null,
+    settingsUpdatedAt,
+    announce,
+    forceReloadAt,
+    serverTime: Date.now(),
+  });
+});
+
+app.post('/api/sync/push', (req, res) => {
+  const body = req.body || {};
+  let accepted = 0;
+  let rejected = 0;
+  if (Array.isArray(body.tombstones)) {
+    let tombsChanged = false;
+    for (const t of body.tombstones.slice(0, 500)) {
+      if (!t || !t.id) continue;
+      const deletedAt = Number(t.deletedAt) || Date.now();
+      const existing = cardTombstones.get(String(t.id));
+      if (!existing || deletedAt > existing.deletedAt) {
+        cardTombstones.set(String(t.id), { id: String(t.id), deletedAt, rev: nextRev() });
+        tombsChanged = true;
+      }
+      const idx = cards.findIndex((c) => c.id === String(t.id));
+      if (idx >= 0 && (cards[idx].updatedAt || 0) <= deletedAt) cards.splice(idx, 1);
+    }
+    if (tombsChanged) persistTombstones();
+  }
+  if (Array.isArray(body.cards)) {
+    for (const raw of body.cards.slice(0, 200)) {
+      if (!raw || !raw.id || !raw.name) { rejected += 1; continue; }
+      const incomingUpdated = Number(raw.updatedAt) || Number(raw.createdAt) || 0;
+      const tomb = cardTombstones.get(String(raw.id));
+      if (tomb && tomb.deletedAt >= incomingUpdated) { rejected += 1; continue; }
+      const idx = cards.findIndex((c) => c.id === String(raw.id));
+      if (idx >= 0 && (cards[idx].updatedAt || 0) >= incomingUpdated) { rejected += 1; continue; }
+      const card = sanitizePushedCard(raw);
+      if (idx >= 0) {
+        card.cardNumber = cards[idx].cardNumber || card.cardNumber;
+        cards[idx] = card;
+      } else {
+        cards.push(card);
+      }
+      card.hubRev = nextRev();
+      accepted += 1;
+    }
+    if (cards.length > MAX_CARDS) cards = cards.slice(cards.length - MAX_CARDS);
+    if (accepted > 0) saveCards(cards);
+  }
+  if (body.settings && typeof body.settings === 'object') {
+    const su = Number(body.settings.updatedAt) || 0;
+    if (su > settingsUpdatedAt) {
+      applySettingsPayload(body.settings);
+      settingsRev = nextRev();
+      persistRuntimeSettingsToTmp();
+      logAdmin('hub-settings-reseed', `端末から設定を復旧しました (updatedAt=${su})`);
+    }
+  }
+  if (accepted > 0) logAdmin('hub-push', `端末からカード ${accepted} 件を取り込み (却下 ${rejected} 件)`);
+  res.json({ ok: true, accepted, rejected, rev: hubRevision, cardsTotal: cards.length });
+});
+
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
@@ -2443,7 +2603,7 @@ app.get('*', (req, res) => {
 app.listen(PORT, () => {
   restoreSettingsFromFilebase();
   restoreCardsFromFilebase();
-  if (HAS_FILEBASE) {
+  if (USE_FILEBASE) {
     // 同期ループ: 通常2秒間隔。Filebaseがエラーの間は最大30秒まで間隔を広げて無駄なリクエストを減らす
     let peerFailStreak = 0;
     const peerLoop = () => {

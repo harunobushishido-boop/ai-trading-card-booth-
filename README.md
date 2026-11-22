@@ -58,7 +58,7 @@ npm start
    - 制作ブース端末：`https://<your-service>.onrender.com/`
    - 外部モニター端末：`https://<your-service>.onrender.com/?mode=kaiten`（HDMI / Chromecast / AirPlay で投影）
 
-> Render の無料プランではファイルシステムは再デプロイ／再起動で消えることがあります。本アプリはカード保存に `/tmp/cards.json` を使いますが、Filebase が設定されていれば、カード一覧の情報（`index/cards.json`）と変更した設定（`index/settings.json`）も Filebase に自動保存され、サーバー起動時に読み戻して復元します（復元したカードは保存済みの完成PNGをそのまま表示します）。ただし**サンプルカードは Filebase に保存しません**：初期サンプル3枚はサーバー起動時に用意されるもので、復旧の対象外です。そのため再起動しても展示のカードと設定は消えません。統計（生成数など）だけは再起動でリセットされます。
+> Render の無料プランではファイルシステムは再デプロイ／再起動で消えます。本アプリの既定は**端末キャッシュ方式**です：カードと設定の正本は各端末のブラウザ（IndexedDB）がフルコピーで保持し、サーバーは中継ハブとして端末間の受け渡しだけを行います。サーバーが再起動してハブが空になっても、データを持つ端末がオンラインになれば自動で再シードされ、展示は復旧します。競合は更新時刻の新しい方（last-write-wins）、削除は tombstone で全端末に伝播します。空の新規端末が参加しても、既存のデータを上書きすることはありません。弱点は「全端末がオフの間にサーバーが再起動する」と復旧元がなくなることで、全端末がコピーを持つことで緩和しています。統計（生成数など）は再起動でリセットされます。従来の Filebase 共有方式も `BOOTH_STORAGE=filebase` で選べます（下記）。
 
 ## 環境変数
 
@@ -100,7 +100,9 @@ Cloudflare が制限や障害で使えないときの切替先です。キー不
 | `IMAGE_PROVIDER_ORDER` | 任意。画像APIの試行順（カンマ区切り。例：`pollinations,cloudflare,gemini`）。既定は `cloudflare,pollinations,gemini` |
 | `IMAGE_RACE_STAGGER_MS` | 任意。優先の画像APIがこのミリ秒（既定 `120000` = 120秒）たっても終わらない場合に、予備を並列で開始するまでの時間 |
 
-### Filebase（学校利用向け・完成カードの保存先）
+### Filebase（任意：`BOOTH_STORAGE=filebase` のときだけ有効）
+
+既定の端末キャッシュ方式では外部ストレージは使いません。この節は `BOOTH_STORAGE=filebase` を設定した場合の従来方式の説明です。
 
 学校ではスマホもダウンロードも使えないため、完成したカードは Filebase のバケットへ自動保存します（保存するのはカード全体の750×1050 PNGのみ。イラスト単体は保存しません）。保存先URLは署名付きURL（7日間有効）としてカード情報に付き、Filebaseコンソールからも確認できます。
 
@@ -110,6 +112,7 @@ Cloudflare が制限や障害で使えないときの切替先です。キー不
 
 | Key | Value |
 |---|---|
+| `BOOTH_STORAGE` | 任意。`device`（既定）= 端末キャッシュ方式、`filebase` = 従来の Filebase 共有方式 |
 | `FILEBASE_ACCESS_KEY` | 発行したアクセスキー |
 | `FILEBASE_SECRET_KEY` | 発行したシークレットキー |
 | `FILEBASE_BUCKET` | 作成したバケット名 |
