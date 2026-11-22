@@ -1314,6 +1314,7 @@ function decodeXmlEntities(text) {
 }
 
 /** バケット内のキーを prefix で一覧する (S3 ListObjects V2)。失敗時は null (空とは区別する) */
+let fbListFailStreak = 0;
 async function filebaseListKeys(prefix) {
   if (!HAS_FILEBASE) return null;
   const endpointsToTry = [fbActiveEndpoint, ...FB_ENDPOINTS.filter((e) => e !== fbActiveEndpoint)];
@@ -1352,15 +1353,22 @@ async function filebaseListKeys(prefix) {
         token = decodeXmlEntities(nextToken);
       }
       fbActiveEndpoint = endpoint;
+      fbListFailStreak = 0;
       return out;
     } catch (err) {
       lastErr = err;
     }
   }
-  if (lastErr) logAdmin('filebase-list-error', lastErr.message);
+  if (lastErr) {
+    fbListFailStreak += 1;
+    if (fbListFailStreak === 1 || fbListFailStreak % 30 === 0) {
+      logAdmin('filebase-list-error', `${lastErr.message} (連続${fbListFailStreak}回失敗)`);
+    }
+  }
   return null;
 }
 
+let peerSyncListFailed = false; // 直近の同期で一覧取得に失敗したか (バックオフ判定用)
 const knownRemoteMetas = new Map(); // id -> LastModified (Filebase上で確認済みの版)
 const pendingMetaWrites = new Map(); // id -> 書き込み開始時刻 (自分の書き込み中は削除判定しない)
 
@@ -1429,7 +1437,8 @@ async function peerSyncOnce() {
     if (!fbRestoreDone) return;
     // カード: meta/ の一覧と手元を比べる
     const listing = await filebaseListKeys(FB_META_PREFIX);
-    if (!listing) return; // 一覧が取れないときは削除判定をしない (誤削除防止)
+    if (!listing) { peerSyncListFailed = true; return; } // 一覧が取れないときは削除判定をしない (誤削除防止)
+    peerSyncListFailed = false;
     const remoteIds = new Set();
     let changed = false;
     for (const entry of listing) {
@@ -1557,6 +1566,11 @@ async function filebasePutWithRetry(key, buffer, contentType) {
       return result;
     } catch (err) {
       lastErr = err;
+      if (/AccessDenied|quota/i.test(String(err.message))) {
+        // クォータ超過・権限エラーはアカウント側の問題。即座に本当のエラーを返す
+        logAdmin('filebase-access-denied', `${key} @${endpoint}: ${err.message}`);
+        throw err;
+      }
       if (String(err.message).includes('NoSuchBucket')) {
         logAdmin('filebase-nosuchbucket', `${endpoint} ではバケット ${FB_BUCKET} が見つからないため自動作成を試行`);
         try {
@@ -2424,7 +2438,18 @@ app.get('*', (req, res) => {
 app.listen(PORT, () => {
   restoreSettingsFromFilebase();
   restoreCardsFromFilebase();
-  if (HAS_FILEBASE) setInterval(() => { peerSyncOnce().catch(() => {}); }, 2000);
+  if (HAS_FILEBASE) {
+    // 同期ループ: 通常2秒間隔。Filebaseがエラーの間は最大30秒まで間隔を広げて無駄なリクエストを減らす
+    let peerFailStreak = 0;
+    const peerLoop = () => {
+      peerSyncOnce().catch(() => {}).finally(() => {
+        peerFailStreak = peerSyncListFailed ? peerFailStreak + 1 : 0;
+        const delay = peerFailStreak === 0 ? 2000 : Math.min(30000, 2000 * (2 ** peerFailStreak));
+        setTimeout(peerLoop, delay);
+      });
+    };
+    setTimeout(peerLoop, 2000);
+  }
   console.log(`AI Trading Card Booth listening on port ${PORT}`);
   console.log(`Gemini API key: ${GEMINI_API_KEY ? 'configured' : 'not set (fallback mode)'}`);
   console.log(`Cloudflare Workers AI: ${CF_ACCOUNT_ID && CF_API_TOKEN ? 'configured' : 'not set'}`);
