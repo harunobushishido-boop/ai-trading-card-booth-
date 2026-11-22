@@ -538,6 +538,7 @@ let cards = loadCards();
 
 // ===== 端末キャッシュ方式: 中継ハブの削除記録 (tombstone) =====
 // 削除は tombstone として全端末に伝播させる (古い複製が復活しないように)
+const HUB_BOOT_ID = crypto.randomBytes(6).toString('hex'); // このハブ进程の識別子 (再起動検知用)
 const cardTombstones = new Map(); // id -> { id, deletedAt, rev }
 const HUB_TOMBSTONE_FILE = '/tmp/booth-tombstones.json';
 function persistTombstones() {
@@ -2213,6 +2214,8 @@ app.post('/api/device/ping', (req, res) => {
     cpuPct: Number.isFinite(b.cpuPct) ? Math.min(100, Math.max(0, Math.round(b.cpuPct))) : null,
     fps: Number.isFinite(b.fps) ? Math.round(b.fps) : null,
     cores: Number.isFinite(b.cores) ? Math.round(b.cores) : null,
+    hubCards: Number.isFinite(b.hubCards) ? Math.round(b.hubCards) : null,
+    hubRev: Number.isFinite(b.hubRev) ? Math.round(b.hubRev) : null,
     lastSeen: Date.now(),
   });
   const cmd = deviceCommands.get(id);
@@ -2323,6 +2326,17 @@ app.get('/api/admin/status', (req, res) => {
       heapMB: Math.round(process.memoryUsage().heapUsed / 1048576),
     },
     serverCpuPct: serverCpuPct(),
+    sync: {
+      storageMode: STORAGE_MODE,
+      hubRev: hubRevision,
+      hubCards: cards.length,
+      tombstones: cardTombstones.size,
+      bootId: HUB_BOOT_ID,
+      peers: PEER_HUB_URLS.map((url) => {
+        const pst = peerHubState.get(url) || {};
+        return { url, self: Boolean(pst.self), lastSyncAt: pst.lastSyncAt || 0, lastErrorAt: pst.lastErrorAt || 0, sentTotal: pst.sentTotal || 0, receivedTotal: pst.receivedTotal || 0 };
+      }),
+    },
     generating: listGenerationJobs(),
     nodeId: NODE_ID,
     log: adminLog,
@@ -2530,6 +2544,7 @@ app.get('/api/sync/pull', (req, res) => {
   res.json({
     ok: true,
     storageMode: STORAGE_MODE,
+    bootId: HUB_BOOT_ID,
     rev: hubRevision,
     cardsTotal: cards.length,
     // since=0 は全件返す (起動直後のカードは hubRev=0 で差分に乗らないため)
@@ -2543,8 +2558,7 @@ app.get('/api/sync/pull', (req, res) => {
   });
 });
 
-app.post('/api/sync/push', (req, res) => {
-  const body = req.body || {};
+function applySyncPayload(body) {
   let accepted = 0;
   let rejected = 0;
   if (Array.isArray(body.tombstones)) {
@@ -2592,9 +2606,79 @@ app.post('/api/sync/push', (req, res) => {
       logAdmin('hub-settings-reseed', `端末から設定を復旧しました (updatedAt=${su})`);
     }
   }
-  if (accepted > 0) logAdmin('hub-push', `端末からカード ${accepted} 件を取り込み (却下 ${rejected} 件)`);
-  res.json({ ok: true, accepted, rejected, rev: hubRevision, cardsTotal: cards.length });
+  return { accepted, rejected };
+}
+app.post('/api/sync/push', (req, res) => {
+  const result = applySyncPayload(req.body || {});
+  if (result.accepted > 0) logAdmin('hub-push', `カード ${result.accepted} 件を取り込み (却下 ${result.rejected} 件)`);
+  res.json({ ok: true, ...result, rev: hubRevision, cardsTotal: cards.length });
 });
+
+// ---- サーバー間ピア同期 (端末キャッシュ方式でも複数ハブ間で共有する) ----
+// BOOTH_PEER_URLS に他のハブのURL (カンマ区切り) を入れると、ハブ同士が
+// /api/sync/pull・push でカード・設定・削除記録を共有し合う (外部ストレージ不要)。
+// 相手が再起動して空になっていたら、こちらの全状態を送って修復する。
+const PEER_HUB_URLS = String(process.env.BOOTH_PEER_URLS || '').split(',').map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean);
+const PEER_HUB_INTERVAL_MS = Math.max(2000, Number(process.env.PEER_HUB_INTERVAL_MS) || 5000);
+const peerHubState = new Map(); // url -> { pullRev, bootId, sentRev, sentSettingsAt, self }
+async function pushToPeer(url, payload, st) {
+  const res = await fetch(url + '/api/sync/push', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) return -1;
+  const jr = await res.json().catch(() => null);
+  let maxRev = st.sentRev;
+  for (const c of payload.cards || []) maxRev = Math.max(maxRev, c.hubRev || 0);
+  for (const t of payload.tombstones || []) maxRev = Math.max(maxRev, t.rev || 0);
+  st.sentRev = maxRev;
+  if (payload.settings) st.sentSettingsAt = settingsUpdatedAt;
+  return jr && Number.isFinite(jr.accepted) ? jr.accepted : 0;
+}
+async function peerHubSyncOnce(url) {
+  const st = peerHubState.get(url) || { pullRev: 0, bootId: null, sentRev: 0, sentSettingsAt: 0, self: false, lastSyncAt: 0, lastErrorAt: 0, sentTotal: 0, receivedTotal: 0 };
+  peerHubState.set(url, st);
+  if (st.self) return;
+  const res = await fetch(url + '/api/sync/pull?since=' + st.pullRev, { signal: AbortSignal.timeout(10000) });
+  if (!res.ok) return;
+  const data = await res.json();
+  if (data.bootId && data.bootId === HUB_BOOT_ID) { st.self = true; return; } // 自分自身は相手にしない
+  const peerRestarted = Boolean(data.bootId && st.bootId && data.bootId !== st.bootId);
+  if (data.bootId) st.bootId = data.bootId;
+  if (peerRestarted || data.rev < st.pullRev) {
+    const fullRes = await fetch(url + '/api/sync/pull?since=0', { signal: AbortSignal.timeout(10000) });
+    if (!fullRes.ok) return;
+    const full = await fullRes.json();
+    const appliedFull = applySyncPayload({ cards: full.cards, tombstones: full.tombstones, settings: full.settings });
+    st.receivedTotal = (st.receivedTotal || 0) + appliedFull.accepted;
+    st.lastSyncAt = Date.now();
+    st.pullRev = full.rev;
+    const sentAccFull = await pushToPeer(url, { cards: [...cards], tombstones: [...cardTombstones.values()], settings: settingsPayload() }, st);
+    if (sentAccFull > 0) st.sentTotal = (st.sentTotal || 0) + sentAccFull;
+    return;
+  }
+  if ((data.cards && data.cards.length) || (data.tombstones && data.tombstones.length) || data.settings) {
+    const appliedDelta = applySyncPayload({ cards: data.cards, tombstones: data.tombstones, settings: data.settings });
+    st.receivedTotal = (st.receivedTotal || 0) + appliedDelta.accepted;
+  }
+  st.pullRev = data.rev;
+  st.lastSyncAt = Date.now();
+  const deltaCards = cards.filter((c) => (c.hubRev || 0) > st.sentRev);
+  const deltaTombs = [...cardTombstones.values()].filter((t) => (t.rev || 0) > st.sentRev);
+  const deltaSettings = settingsUpdatedAt > st.sentSettingsAt ? settingsPayload() : undefined;
+  if (deltaCards.length || deltaTombs.length || deltaSettings) {
+    const sentAcc = await pushToPeer(url, { cards: deltaCards, tombstones: deltaTombs, settings: deltaSettings }, st);
+    if (sentAcc > 0) st.sentTotal = (st.sentTotal || 0) + sentAcc;
+  }
+}
+async function peerHubLoop() {
+  for (const url of PEER_HUB_URLS) {
+    try { await peerHubSyncOnce(url); } catch (_) { const pst = peerHubState.get(url); if (pst) pst.lastErrorAt = Date.now(); }
+  }
+  setTimeout(peerHubLoop, PEER_HUB_INTERVAL_MS);
+}
 
 app.get('*', (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'index.html'));
@@ -2614,6 +2698,10 @@ app.listen(PORT, () => {
       });
     };
     setTimeout(peerLoop, 5000);
+  }
+  if (STORAGE_MODE === 'device' && PEER_HUB_URLS.length) {
+    logAdmin('peer-hub', 'サーバー間共有を開始します (' + PEER_HUB_URLS.length + ' 件の相手)');
+    setTimeout(peerHubLoop, 3000);
   }
   console.log(`AI Trading Card Booth listening on port ${PORT}`);
   console.log(`Gemini API key: ${GEMINI_API_KEY ? 'configured' : 'not set (fallback mode)'}`);

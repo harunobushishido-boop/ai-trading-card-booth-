@@ -728,6 +728,8 @@
         </div>
         <div id="console-kpis" class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3"></div>
         <div id="console-status" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
+        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💾 キャッシュ・同期状況</h4>
+        <div id="console-sync" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
         <button id="btn-settings-test" type="button" class="w-full mt-3 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md transition active:scale-95">接続テストを実行</button>
         <pre id="settings-test-result" class="hidden mt-2 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:10rem; overflow-y:auto;"></pre>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">最近の動作ログ</h4>
@@ -1936,6 +1938,11 @@
         let readyPromise = null;
         let db = null;
         let lastRev = 0;
+        let storedBootId = null;
+        let lastPullAt = 0;
+        let lastPushAt = 0;
+        let lastSyncError = '';
+        let isReady = false;
         const localCards = new Map();
         const localTombs = new Map();
         let settingsCache = null;
@@ -1980,8 +1987,10 @@
               for (const t of await dbAll('tombstones')) if (t && t.id) localTombs.set(t.id, t);
               lastRev = Number(await kvGet('lastRev')) || 0;
               settingsCache = await kvGet('settingsCache');
+              storedBootId = await kvGet('hubBootId');
               await pullOnce();
               setInterval(() => { pullOnce().catch(() => {}); }, 3000);
+              isReady = true;
               return true;
             } catch (err) {
               console.warn('端末キャッシュ初期化に失敗:', err && err.message);
@@ -2023,8 +2032,24 @@
             const res = await fetch(`/api/sync/pull?since=${lastRev}`);
             if (!res.ok) return false;
             const data = await res.json();
+            if (data.bootId && storedBootId && data.bootId !== storedBootId) {
+              // ハブが再起動した: 全件取り直し、手元の状態 (削除記録を含む) でハブを修復する。
+              // 削除済みカードの古い複製を持つ端末が先に復旧させても、削除記録を持つ端末が
+              // 後から tombstone を送ることで最終的に削除が勝つ (復活しない)
+              storedBootId = data.bootId;
+              await kvSet('hubBootId', storedBootId);
+              lastRev = 0;
+              pullInFlight = false;
+              const changed = await pullOnce();
+              await pushAll();
+              return changed;
+            }
+            if (data.bootId && !storedBootId) {
+              storedBootId = data.bootId;
+              await kvSet('hubBootId', storedBootId);
+            }
             if (data.rev < lastRev) {
-              // ハブが再起動して履歴が巻き戻った: 全件取り直す
+              // ハブの履歴が巻き戻った: 全件取り直す
               lastRev = 0;
               pullInFlight = false;
               return pullOnce();
@@ -2055,12 +2080,15 @@
             }
             lastRev = data.rev;
             await kvSet('lastRev', lastRev);
+            lastPullAt = Date.now();
+            lastSyncError = '';
             // 再シード: ハブが生まれたて (rev=0) で、この端末にデータがあるときだけ
             if (data.rev === 0 && localCards.size > 0) {
               await pushAll();
             }
             return changed;
-          } catch (_) {
+          } catch (e) {
+            lastSyncError = String((e && e.message) || e);
             return false;
           } finally {
             pullInFlight = false;
@@ -2071,17 +2099,19 @@
           const all = getCards();
           for (let i = 0; i < all.length; i += 3) {
             try {
-              await fetch('/api/sync/push', {
+              const res = await fetch('/api/sync/push', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ cards: all.slice(i, i + 3) }),
               });
+              if (res.ok) lastPushAt = Date.now();
             } catch (_) { return; }
           }
           try {
-            await fetch('/api/sync/push', {
+            const res = await fetch('/api/sync/push', {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ tombstones: [...localTombs.values()], settings: settingsCache || undefined }),
             });
+            if (res.ok) lastPushAt = Date.now();
           } catch (_) { /* 次の同期で再送する */ }
           await pullOnce();
         }
@@ -2094,7 +2124,11 @@
           try { await dbPut('cards', card); } catch (_) { /* 保存できなくても表示は続ける */ }
         }
 
-        return { init, ready, isEnabled, getCards, pullOnce, putLocal, cacheSettings, cacheFullSettings };
+        function status() {
+          return { enabled, ready: isReady, localCards: localCards.size, localTombstones: localTombs.size, lastRev, lastPullAt, lastPushAt, lastSyncError, bootId: storedBootId };
+        }
+
+        return { init, ready, isEnabled, getCards, pullOnce, putLocal, cacheSettings, cacheFullSettings, status };
       })();
 
       // ===================================================================
@@ -3286,6 +3320,12 @@
       } catch (_) { /* 測れない環境では CPU は空欄になる */ }
       let rafFrames = 0;
       (function countFrames() { rafFrames += 1; requestAnimationFrame(countFrames); })();
+      function hubPingFields() {
+        try {
+          const hs = HubSync.status();
+          return hs.enabled ? { hubCards: hs.localCards, hubRev: hs.lastRev } : {};
+        } catch (_) { return {}; }
+      }
       async function pingDeviceStatus() {
         const cpuPct = Math.min(100, Math.round(longTaskMs / 10)); // 直近約1秒のロングタスク合計 → %
         longTaskMs = 0;
@@ -3305,7 +3345,8 @@
               deviceMemoryGB: typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null,
               cpuPct,
               fps,
-              cores: typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : null
+              cores: typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : null,
+              ...hubPingFields()
             })
           });
           const data = await res.json().catch(() => null);
@@ -4364,11 +4405,42 @@
               a.configured
                 ? (a.n === 1 ? `モデル: ${d.cloudflareModel}` : `${a.n}つ目のアカウント（無料枠はアカウントごとに別）`)
                 : `CLOUDFLARE${a.n === 1 ? '' : a.n}_ACCOUNT_ID / API_TOKEN 未設定`)),
-            adminRow('ストレージ（カード保存）', d.hasFilebase, d.hasFilebase ? `バケット: ${d.filebaseBucket}` : 'FILEBASE 系の環境変数が未設定（保存はサーバー内のみ）'),
-            adminRow('保存できているカード', d.cardsWithFilebaseUrl > 0, `全${d.cardCount}枚中 ${d.cardsWithFilebaseUrl}枚にFilebaseのURLあり`),
+            d.storageMode === 'device'
+              ? adminRow('保存方式', true, '端末キャッシュ方式（カードと設定の正本は各端末が保持）')
+              : adminRow('ストレージ（カード保存）', d.hasFilebase, d.hasFilebase ? `バケット: ${d.filebaseBucket}` : 'FILEBASE 系の環境変数が未設定（保存はサーバー内のみ）'),
+            d.storageMode === 'device'
+              ? adminRow('このサーバーのハブ', true, `中継中のカード ${d.cardCount}枚（端末同士の受け渡し用）`)
+              : adminRow('保存できているカード', d.cardsWithFilebaseUrl > 0, `全${d.cardCount}枚中 ${d.cardsWithFilebaseUrl}枚にFilebaseのURLあり`),
             adminRow('画像プロバイダー', null, d.imageProvider),
             adminRow('現在のお知らせ', Boolean(d.announce && d.announce.text), d.announce && d.announce.text ? `「${d.announce.text}」（${Math.max(0, Math.round((Date.now() - d.announce.at) / 60000))}分前に送信）` : 'まだ送られていません'),
           ].join('');
+          const syncBox = document.getElementById('console-sync');
+          if (syncBox) {
+            const sy = d.sync || {};
+            const ago = (t) => t ? `${Math.max(0, Math.round((Date.now() - t) / 1000))}秒前` : 'まだ同期していません';
+            const rows = [];
+            if (sy.storageMode === 'device') {
+              rows.push(adminRow('ハブの状態', true, `カード ${sy.hubCards}枚 ・ 削除記録 ${sy.tombstones}件 ・ 同期rev ${sy.hubRev}`));
+              try {
+                const hs = HubSync.status();
+                if (hs.enabled) {
+                  rows.push(adminRow('この端末のキャッシュ', !hs.lastSyncError, hs.lastSyncError ? `同期エラー: ${hs.lastSyncError}` : `カード ${hs.localCards}枚を保持 ・ 最終同期 ${ago(hs.lastPullAt)}${hs.lastPushAt ? ` ・ 最終アップロード ${ago(hs.lastPushAt)}` : ''}`));
+                }
+              } catch (_) { /* HubSync未初期化時は行を出さない */ }
+              if (sy.peers && sy.peers.length) {
+                for (const p of sy.peers) {
+                  if (p.self) { rows.push(adminRow('サーバー間共有', true, `${escapeHtml(p.url)} は自分自身`)); continue; }
+                  const stalePeer = !p.lastSyncAt || (Date.now() - p.lastSyncAt > 30000);
+                  rows.push(adminRow('サーバー間共有', !stalePeer, `${escapeHtml(p.url)} ・ 最終同期 ${ago(p.lastSyncAt)} ・ 受信 ${p.receivedTotal}件 / 送信 ${p.sentTotal}件`));
+                }
+              } else {
+                rows.push(adminRow('サーバー間共有', null, '未設定（このサーバーにつないだ端末同士だけ共有）'));
+              }
+            } else {
+              rows.push(adminRow('保存方式', true, 'Filebase共有方式'));
+            }
+            syncBox.innerHTML = rows.join('');
+          }
           const kpiBox = document.getElementById('console-kpis');
           if (kpiBox && d.stats) {
             const upH = Math.floor((d.uptimeSec || 0) / 3600);
@@ -4451,6 +4523,7 @@
                 ${pct != null ? `<div class="h-2 rounded bg-slate-800 mt-1.5 overflow-hidden"><div class="${barColor} h-full" style="width:${pct}%"></div></div>
                 <p class="text-[10px] text-slate-400 mt-1">メモリ使用量 ${dev.usedMB}MB ／ 上限 ${dev.limitMB}MB（${pct}%）${dev.deviceMemoryGB ? ` ・ 端末メモリ約${dev.deviceMemoryGB}GB` : ''}</p>` : '<p class="text-[10px] text-slate-500 mt-1">メモリ情報なし（この端末のブラウザでは取得できません）</p>'}
                 <p class="text-[10px] text-slate-400 mt-0.5">CPU負荷 ${dev.cpuPct != null ? `約${dev.cpuPct}%` : '—'}${dev.fps != null ? ` ・ 描画 ${dev.fps} FPS` : ''}${dev.cores ? ` ・ ${dev.cores}コア` : ''}</p>
+                ${dev.hubCards != null ? `<p class="text-[10px] text-slate-400 mt-0.5">💾 キャッシュ ${dev.hubCards}枚を保持（同期rev ${dev.hubRev != null ? dev.hubRev : '—'}）</p>` : ''}
                 <div class="flex gap-1.5 mt-2 flex-wrap">
                   <button type="button" data-dev-cmd="reload" data-dev-id="${dev.deviceId}" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">🔄 開き直す</button>
                   <button type="button" data-dev-cmd="mode:showcase" data-dev-id="${dev.deviceId}" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">🍣 展示にする</button>
