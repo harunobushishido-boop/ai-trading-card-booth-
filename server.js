@@ -2089,7 +2089,7 @@ app.post('/api/cards/image', async (req, res) => {
     return res.json({ ok: true, storage: 'server-tmp', url: null, note: 'sample cards are not stored in Filebase' });
   }
   if (STORAGE_MODE === 'device') {
-    // 端末キャッシュ方式: 完成PNGはカードに持たせてハブから全端末へ配る (正本は端末側)
+    // 端末キャッシュ方式: 完成画像はカードに持たせてハブから全端末へ配る (正本は端末側)
     card.compositeDataUrl = String((req.body && req.body.png) || '');
     touchCard(card);
     saveCards(cards);
@@ -2099,8 +2099,9 @@ app.post('/api/cards/image', async (req, res) => {
     return res.json({ ok: true, storage: 'server-tmp', url: null, note: 'FILEBASE env vars are not set' });
   }
   try {
-    const key = `cards/${card.id}-card.png`;
-    await filebasePutWithRetry(key, parsed.buffer, 'image/png');
+    const ext = parsed.ext === 'webp' ? 'webp' : 'png';
+    const key = `cards/${card.id}-card.${ext}`;
+    await filebasePutWithRetry(key, parsed.buffer, ext === 'webp' ? 'image/webp' : 'image/png');
     card.filebaseCardKey = key;
     card.filebaseCardUrl = filebasePresignedGetUrl(key);
     card.filebaseCardUpdatedAt = Date.now();

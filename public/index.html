@@ -2671,7 +2671,9 @@
             canvas = document.createElement('canvas');
             await renderCardToCanvas(canvas, targetCard);
           }
-          const png = canvas.toDataURL('image/png');
+          // 完成画像は WebP で送る (PNGの約1/10の転送量)。WebP非対応のブラウザでは PNG のまま
+          let png = canvas.toDataURL('image/webp', 0.85);
+          if (!png.startsWith('data:image/webp')) png = canvas.toDataURL('image/png');
           if (!state.serverAvailable) {
             showToast('サーバー未接続のため、今は保存できないよ', 'info');
             return;
