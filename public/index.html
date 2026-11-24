@@ -738,6 +738,11 @@
           <h4 class="mb-1.5 text-xs font-bold text-slate-300">🎨 生成中のカード</h4>
           <div id="console-generating-list" class="space-y-1.5 text-xs text-slate-200"></div>
         </div>
+        <div id="console-manual" class="hidden mt-4">
+          <h4 class="mb-1.5 text-xs font-bold text-slate-300">🖐 手動で完成させる（生成に失敗したリクエスト）</h4>
+          <p class="text-[10px] text-slate-500 mb-1.5">プロンプトをコピーして Gemini などで画像を作り、できた画像をアップロードするとカードが完成して展示に出ます。</p>
+          <div id="console-manual-list" class="space-y-2 text-xs text-slate-200"></div>
+        </div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">📊 カード生成数</h4>
         <div id="console-stats" class="text-xs text-slate-200">読み込み中…</div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💻 接続中の端末（メモリ・CPU状況）</h4>
@@ -3822,6 +3827,110 @@
             } catch (err) { showToast(`送信に失敗しました: ${err.message}`, 'error'); }
           });
         }
+        function readFileAsDataUrl(file) {
+          return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(reader.error || new Error('file read failed'));
+            reader.readAsDataURL(file);
+          });
+        }
+        async function shrinkImageDataUrl(dataUrl, maxSide = 1024) {
+          if (dataUrl.length < 2500000) return dataUrl;
+          try {
+            const img = new Image();
+            img.src = dataUrl;
+            await img.decode();
+            const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+            if (scale >= 1) return dataUrl;
+            const cv = document.createElement('canvas');
+            cv.width = Math.round(img.naturalWidth * scale);
+            cv.height = Math.round(img.naturalHeight * scale);
+            cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+            return cv.toDataURL('image/jpeg', 0.9);
+          } catch (_) { return dataUrl; }
+        }
+        async function completeManualJob(job, file) {
+          let dataUrl = await readFileAsDataUrl(file);
+          if (!dataUrl.startsWith('data:image/')) throw new Error('画像ファイルを選んでください');
+          dataUrl = await shrinkImageDataUrl(dataUrl);
+          const mc = job.manualCard || {};
+          const rarity = mc.rarity || job.rarity || 1;
+          const card = {
+            id: 'manual-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 1e6).toString(36),
+            name: mc.name || (job.answers && job.answers.role) || 'てづくりカード',
+            rarity,
+            rarityCode: ['N', 'R', 'SR', 'UR', 'LR'][Math.max(1, Math.min(5, rarity)) - 1],
+            specialMove: mc.specialMove || '',
+            profile: mc.profile || '',
+            imageDataUrl: dataUrl,
+            imagePrompt: job.imagePrompt || '',
+            createdAt: Date.now(),
+          };
+          const regRes = await fetch('/api/cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ card }) });
+          if (!regRes.ok) throw new Error(`登録に失敗 (HTTP ${regRes.status})`);
+          await HubSync.putLocal(card);
+          const canvas = document.createElement('canvas');
+          await renderCardToCanvas(canvas, card);
+          let png = canvas.toDataURL('image/webp', 0.85);
+          if (!png.startsWith('data:image/webp')) png = canvas.toDataURL('image/png');
+          const imgRes = await fetch('/api/cards/image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: card.id, png }) });
+          if (imgRes.ok) {
+            const d2 = await imgRes.json().catch(() => null);
+            if (d2 && d2.storage === 'device-hub') { card.compositeDataUrl = png; await HubSync.putLocal({ ...card }); }
+          }
+          await fetch('/api/admin/job-resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jobId: job.id, action: 'complete' }) });
+          manualJobsSig = '';
+          showToast('手動でカードを完成させました！展示に出ています', 'success');
+          playSound('success');
+          refreshAdminStatus();
+          loadConsoleCards(true);
+        }
+        const manualListEl = document.getElementById('console-manual-list');
+        if (manualListEl) {
+          manualListEl.addEventListener('click', async (ev) => {
+            const copyBtn = ev.target.closest('button[data-manual-copy]');
+            if (copyBtn) {
+              const job = manualJobsCache.get(copyBtn.dataset.manualCopy);
+              if (!job) return;
+              try {
+                await navigator.clipboard.writeText(job.imagePrompt || '');
+                showToast('プロンプトをコピーしました', 'success');
+                playSound('pop');
+              } catch (_) {
+                const ta = manualListEl.querySelector(`textarea[data-manual-prompt="${job.id}"]`);
+                if (ta) { ta.focus(); ta.select(); document.execCommand('copy'); showToast('プロンプトをコピーしました', 'success'); }
+              }
+              return;
+            }
+            const disBtn = ev.target.closest('button[data-manual-dismiss]');
+            if (disBtn) {
+              disBtn.classList.add('hidden');
+              const conf = manualListEl.querySelector(`button[data-manual-dismiss-confirm="${disBtn.dataset.manualDismiss}"]`);
+              if (conf) { conf.classList.remove('hidden'); setTimeout(() => { conf.classList.add('hidden'); disBtn.classList.remove('hidden'); }, 4000); }
+              return;
+            }
+            const confBtn = ev.target.closest('button[data-manual-dismiss-confirm]');
+            if (confBtn) {
+              try {
+                await fetch('/api/admin/job-resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jobId: confBtn.dataset.manualDismissConfirm, action: 'dismiss' }) });
+                manualJobsSig = '';
+                showToast('リクエストを破棄しました', 'info');
+                refreshAdminStatus();
+              } catch (err) { showToast(`破棄に失敗しました: ${err.message}`, 'error'); }
+            }
+          });
+          manualListEl.addEventListener('change', async (ev) => {
+            const input = ev.target.closest('input[data-manual-file]');
+            if (!input || !input.files || !input.files[0]) return;
+            const file = input.files[0];
+            const job = manualJobsCache.get(input.dataset.manualFile);
+            input.value = '';
+            if (!job) return;
+            try { await completeManualJob(job, file); }
+            catch (err) { showToast(`手動完成に失敗しました: ${err.message}`, 'error'); }
+          });
+        }
         const devListEl = document.getElementById('console-devices');
         if (devListEl) {
           devListEl.addEventListener('click', async (ev) => {
@@ -4380,6 +4489,8 @@
         return `<div class="flex items-start gap-2 p-2 rounded-lg bg-slate-950/70 border border-slate-800"><span>${mark}</span><div class="min-w-0"><span class="font-bold text-white">${escapeHtml(label)}</span> <span class="text-slate-400">${escapeHtml(detail || '')}</span></div></div>`;
       }
 
+      const manualJobsCache = new Map();
+      let manualJobsSig = '';
       async function refreshAdminStatus() {
         const box = document.getElementById('console-status');
         const logBox = document.getElementById('console-log');
@@ -4490,6 +4601,38 @@
             };
             const kindLabel = { card: 'カード生成', regen: '画像の再生成' };
             genList.innerHTML = jobs.map((job) => `<div class="flex items-center justify-between gap-2 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2"><span class="font-bold text-slate-100">${kindLabel[job.kind] || '生成'}${job.name ? `：${escapeHtml(job.name)}` : ''}</span><span class="text-cyan-300 font-bold">${phaseLabel(job)}</span><span class="text-slate-400">${job.elapsedSec}秒</span></div>`).join('');
+          }
+          const manualWrap = document.getElementById('console-manual');
+          const manualList = document.getElementById('console-manual-list');
+          if (manualWrap && manualList) {
+            const mjobs = d.manualJobs || [];
+            manualJobsCache.clear();
+            for (const j of mjobs) manualJobsCache.set(j.id, j);
+            manualWrap.classList.toggle('hidden', mjobs.length === 0);
+            const sig = mjobs.map((j) => j.id).join(',');
+            if (sig !== manualJobsSig) {
+              manualJobsSig = sig;
+              manualList.innerHTML = mjobs.map((job) => {
+                const mc = job.manualCard || {};
+                const ans = job.answers || {};
+                const errLabel = { E101: '文章AIに接続できませんでした', E102: '画像生成に失敗しました' }[job.errorCode] || '';
+                return `<div class="bg-slate-950 border border-amber-500/40 rounded-xl px-3 py-2.5">
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <span class="font-bold text-slate-100">${escapeHtml(mc.name || ans.role || 'カード')} <span class="text-amber-300">★${mc.rarity || job.rarity || 1}</span></span>
+                    <span class="text-[10px] text-rose-300 font-bold">${escapeHtml(job.errorCode || '')} ${escapeHtml(errLabel)}</span>
+                  </div>
+                  <p class="text-[10px] text-slate-400 mt-1">お客さんの回答: ${escapeHtml(ans.role || '')} ／ ${escapeHtml(ans.features || '')} ／ ${escapeHtml(ans.styleAndBg || '')}${job.manualTemplate ? '（文章AIが使えなかったため、回答から組み立てた仮の名前・プロンプトです）' : ''}</p>
+                  <p class="text-[10px] font-bold text-slate-300 mt-2 mb-1">画像生成プロンプト（コピーして Gemini などに貼る）</p>
+                  <textarea readonly rows="3" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-[10px] text-slate-200" data-manual-prompt="${job.id}">${escapeHtml(job.imagePrompt || '')}</textarea>
+                  <div class="flex gap-1.5 mt-2 flex-wrap">
+                    <button type="button" data-manual-copy="${job.id}" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-cyan-700 hover:bg-cyan-600 text-white transition active:scale-95">📋 プロンプトをコピー</button>
+                    <label class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition active:scale-95 cursor-pointer">🖼 画像をアップロードして完成<input type="file" accept="image/*" class="hidden" data-manual-file="${job.id}"></label>
+                    <button type="button" data-manual-dismiss="${job.id}" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 transition active:scale-95">破棄</button>
+                    <button type="button" data-manual-dismiss-confirm="${job.id}" class="hidden px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-rose-600 hover:bg-rose-500 text-white transition active:scale-95">本当に破棄する</button>
+                  </div>
+                </div>`;
+              }).join('');
+            }
           }
           if (logBox) {
             logBox.innerHTML = (d.log || []).map((e) => `<div><span class="text-slate-500">${escapeHtml(e.at.slice(5, 19).replace('T', ' '))}</span> <span class="text-cyan-300">${escapeHtml(e.kind)}</span> ${escapeHtml(e.detail)}</div>`).join('') || '<div>ログはまだありません</div>';

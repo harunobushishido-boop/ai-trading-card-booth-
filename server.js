@@ -1565,13 +1565,21 @@ function jobFinish(id, ok, extra = {}) {
   const job = id ? generationJobs.get(id) : null;
   if (!job) return;
   Object.assign(job, { phase: ok ? 'done' : 'error', finishedAt: Date.now(), updatedAt: Date.now() }, extra);
+  // カード生成の失敗は、管理画面から手動で完成させられるようキューに残す
+  if (!ok && job.kind === 'card' && (job.errorCode === 'E101' || job.errorCode === 'E102')) job.manual = true;
 }
 function listGenerationJobs() {
   const now = Date.now();
   const out = [];
   for (const [id, job] of generationJobs) {
-    if (job.finishedAt && now - job.finishedAt > 30000) { generationJobs.delete(id); continue; }
+    if (job.finishedAt && !job.manual && now - job.finishedAt > 30000) { generationJobs.delete(id); continue; }
     out.push({ ...job, elapsedSec: Math.max(0, Math.round((now - job.startedAt) / 1000)) });
+  }
+  const manualJobs = out.filter((j) => j.manual).sort((a, b) => a.startedAt - b.startedAt);
+  if (manualJobs.length > 20) {
+    const drop = new Set(manualJobs.slice(0, manualJobs.length - 20).map((j) => j.id));
+    for (const id of drop) generationJobs.delete(id);
+    return out.filter((j) => !drop.has(j.id)).sort((a, b) => b.startedAt - a.startedAt);
   }
   return out.sort((a, b) => b.startedAt - a.startedAt);
 }
@@ -1812,6 +1820,7 @@ app.post('/api/generate-card', async (req, res) => {
   jobStart(jobId, 'card');
 
   const rarity = evaluateRarity(role, features, styleAndBg);
+  jobUpdate(jobId, { answers: { role, features, styleAndBg }, rarity });
   let config = null;
   let configFromAi = false;
   let aiImagePrompt = '';
@@ -1842,6 +1851,12 @@ app.post('/api/generate-card', async (req, res) => {
   }
   // 生成失敗時は簡易カードでごまかさず、エラーコードを返して止める (E101: 設定生成の失敗)
   if (!config) {
+    const fb = fallbackConfig(role, features, rarity);
+    jobUpdate(jobId, {
+      imagePrompt: `Trading card character illustration, no text, no letters, no numbers, no frame, no border, pure illustration only. Character: ${role}. Features: ${features}. Style and background: ${styleAndBg}. Vibrant, cheerful, family-friendly, full body, centered, 4:3 composition.`,
+      manualCard: { name: fb.name, specialMove: fb.specialMove, profile: fb.profile, badge: fb.badge, rarity },
+      manualTemplate: true,
+    });
     jobFinish(jobId, false, { errorCode: 'E101' });
     logAdmin('error', `generate-failed code=E101 detail=${textError}`);
     return res.status(502).json({
@@ -1861,6 +1876,7 @@ app.post('/api/generate-card', async (req, res) => {
   console.log(`[generate] image prompt via ${aiImagePrompt ? textSource : 'template'} -> ${imagePrompt.slice(0, 120)}...`);
 
   // 画像生成APIを順に試す。制限や障害でダメなら次のAPIへ自動切替する。
+  jobUpdate(jobId, { imagePrompt, manualCard: { name: config.name, specialMove: config.specialMove, profile: config.profile, badge: config.badge, rarity } });
   jobUpdate(jobId, { phase: 'image' });
   const { image, provider: imageProvider, errors: imageErrors } = await generateImageWithFallbacks(imagePrompt, (key, name) => jobUpdate(jobId, { providerKey: key, providerName: name }));
 
@@ -2254,6 +2270,17 @@ app.post('/api/admin/device-command', (req, res) => {
   res.json({ ok: true });
 });
 
+// 手動完成キューの解決 (完成させた / 破棄した)
+app.post('/api/admin/job-resolve', (req, res) => {
+  const jobId = String((req.body && req.body.jobId) || '').slice(0, 64);
+  const action = String((req.body && req.body.action) || '');
+  const job = generationJobs.get(jobId);
+  if (!job || !job.manual) return res.status(404).json({ ok: false, error: 'manual job not found' });
+  generationJobs.delete(jobId);
+  logAdmin('manual-job', `${action === 'complete' ? '手動で完成させました' : '手動キューから破棄しました'}: ${(job.manualCard && job.manualCard.name) || jobId}`);
+  res.json({ ok: true });
+});
+
 app.post('/api/admin/announce', async (req, res) => {
   const text = String((req.body && req.body.text) || '').slice(0, 80);
   if (!text) return res.status(400).json({ ok: false, error: 'text required' });
@@ -2338,6 +2365,7 @@ app.get('/api/admin/status', (req, res) => {
         return { url, self: Boolean(pst.self), lastSyncAt: pst.lastSyncAt || 0, lastErrorAt: pst.lastErrorAt || 0, sentTotal: pst.sentTotal || 0, receivedTotal: pst.receivedTotal || 0 };
       }),
     },
+    manualJobs: listGenerationJobs().filter((j) => j.manual),
     generating: listGenerationJobs(),
     nodeId: NODE_ID,
     log: adminLog,
