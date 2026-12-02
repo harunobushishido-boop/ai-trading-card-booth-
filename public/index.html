@@ -1994,7 +1994,7 @@
               settingsCache = await kvGet('settingsCache');
               storedBootId = await kvGet('hubBootId');
               await pullOnce();
-              setInterval(() => { pullOnce().catch(() => {}); }, 3000);
+              setInterval(() => { if (!document.hidden) pullOnce().catch(() => {}); }, 3000);
               isReady = true;
               return true;
             } catch (err) {
@@ -2034,7 +2034,19 @@
           if (!enabled || pullInFlight) return false;
           pullInFlight = true;
           try {
-            const res = await fetch(`/api/sync/pull?since=${lastRev}`);
+            let res;
+            if (lastRev === 0) {
+              // 全件取り直し: 手元の保持状況 (id -> updatedAt) を送り、同じ版のカードは
+              // 画像なしの軽量版で受け取る (再起動時の再同期を軽くする)
+              const have = {};
+              for (const c of localCards.values()) have[c.id] = c.updatedAt || 0;
+              res = await fetch('/api/sync/pull', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ since: 0, have }),
+              });
+            } else {
+              res = await fetch(`/api/sync/pull?since=${lastRev}`);
+            }
             if (!res.ok) return false;
             const data = await res.json();
             if (data.bootId && storedBootId && data.bootId !== storedBootId) {
@@ -2074,6 +2086,7 @@
               }
             }
             for (const card of data.cards || []) {
+              if (card.light) continue; // 保持済みと同じ版 (画像なし) は取り込まない
               const tomb = localTombs.get(card.id);
               if (tomb && (tomb.deletedAt || 0) >= (card.updatedAt || 0)) continue;
               const lc = localCards.get(card.id);
@@ -2139,11 +2152,23 @@
       // ===================================================================
       // 9. サーバー通信＆フォールバックストレージ管理
       // ===================================================================
+      // /api/status は ETag 付き: 変わっていなければ 304 で本体を受け取らない
+      // (開きっぱなし端末が何秒もごとに取りに行くので、無変化時の通信をほぼ0にする)
+      let statusEtag = null;
+      let statusCache = null;
+      async function fetchStatus() {
+        const res = await fetch('/api/status', { headers: statusEtag ? { 'If-None-Match': statusEtag } : {} });
+        if (res.status === 304) return statusCache;
+        if (!res.ok) throw new Error(`status ${res.status}`);
+        statusEtag = res.headers.get('etag') || null;
+        statusCache = await res.json();
+        return statusCache;
+      }
+
       async function checkServerStatus() {
         try {
-          const res = await fetch('/api/status');
-          if (res.ok) {
-            const data = await res.json();
+          const data = await fetchStatus();
+          if (data) {
             state.serverAvailable = true;
             state.hasApiKey = Boolean(data.hasApiKey);
             state.hasCloudflare = Boolean(data.hasCloudflare);
@@ -2752,11 +2777,12 @@
 
         // 3秒間隔の定期ポーリングで複数PC・端末間のリアルタイム同期を実現
         setInterval(() => {
-          fetchAndSyncShowcaseCards(false);
+          if (!document.hidden) fetchAndSyncShowcaseCards(false);
         }, 3000);
 
         // 総管理画面の設定 (速さ・列の数など) は1秒ごとにチェックして即反映する
         setInterval(async () => {
+          if (document.hidden) return;
           const changed = await refreshShowcaseSettings();
           if (changed) await renderShowcaseTrack();
         }, 1000);
@@ -2892,8 +2918,12 @@
         if (!state.sessionClientVersion) {
           state.sessionClientVersion = data.clientVersion;
         } else if (state.sessionClientVersion !== data.clientVersion) {
-          if (sessionStorage.getItem('booth-reloaded-for') !== data.clientVersion) {
-            sessionStorage.setItem('booth-reloaded-for', data.clientVersion);
+          // 同じ版では二度と開き直さない (版が行ったり来たりしてもループしない)
+          let reloadedVers = [];
+          try { reloadedVers = JSON.parse(sessionStorage.getItem('booth-reloaded-vers') || '[]'); } catch (_) { reloadedVers = []; }
+          if (!reloadedVers.includes(data.clientVersion)) {
+            reloadedVers.push(data.clientVersion);
+            try { sessionStorage.setItem('booth-reloaded-vers', JSON.stringify(reloadedVers.slice(-8))); } catch (_) { /* 保存できなくても開き直しはする */ }
             location.reload();
           }
         }
@@ -2901,8 +2931,8 @@
 
       async function refreshShowcaseSettings() {
         try {
-          const res = await fetch('/api/status');
-          const data = await res.json();
+          const data = await fetchStatus();
+          if (!data) return false;
           checkClientVersion(data);
           if (data && data.showcase) {
             const sig = JSON.stringify(data.showcase);
@@ -3379,9 +3409,10 @@
         // 新しい版が出たら自動で開き直す (ブース側は5秒ごと、展示側は設定チェックと一緒)
         if (!isShowcaseMode) {
           setInterval(async () => {
+            if (document.hidden) return;
             try {
-              const res = await fetch('/api/status');
-              checkClientVersion(await res.json());
+              const data = await fetchStatus();
+              if (data) checkClientVersion(data);
             } catch (_) { /* 接続できないときは何もしない */ }
           }, 5000);
         }
@@ -3693,7 +3724,7 @@
           if (!adminUnlocked) { showAdminPasswordModal(); return; }
           consoleEl.classList.remove('hidden');
           if (consoleStatusTimer) clearInterval(consoleStatusTimer);
-          consoleStatusTimer = setInterval(() => { refreshAdminStatus(); }, 2000);
+          consoleStatusTimer = setInterval(() => { if (!document.hidden) refreshAdminStatus(); }, 2000);
           playSound('success');
           updateAdminModeUI();
           if (typeof updateNotifyUI === 'function') updateNotifyUI();

@@ -1818,7 +1818,7 @@ app.get('/api/health', (req, res) => {
 
 /** フロントエンド（AI CARD STUDIO デザイン）が起動時に確認するステータス */
 app.get('/api/status', (req, res) => {
-  res.json({
+  const payload = {
     ok: true,
     hasApiKey: Boolean(GEMINI_API_KEY),
     hasCloudflare: Boolean(CF_ACCOUNT_ID && CF_API_TOKEN),
@@ -1840,7 +1840,13 @@ app.get('/api/status', (req, res) => {
     forceReloadAt,
     announce,
     nodeId: NODE_ID,
-  });
+  };
+  // 開きっぱなしの端末が1〜5秒ごとに取りに来るため、内容が変わっていなければ
+  // 304 で本体を返さない (帯域の節約)。設定・お知らせ・版数・カード数の変化で ETag が変わる
+  const etag = `W/"status-${CLIENT_VERSION}-${settingsUpdatedAt}-${announce ? announce.at : 0}-${forceReloadAt}-${cards.length}-${furiganaReady ? 1 : 0}"`;
+  if (req.headers['if-none-match'] === etag) return res.status(304).end();
+  res.set('ETag', etag);
+  res.json(payload);
 });
 
 app.post('/api/generate-card', async (req, res) => {
@@ -2600,23 +2606,40 @@ function sanitizePushedCard(raw) {
   return card;
 }
 
-app.get('/api/sync/pull', (req, res) => {
-  const since = Math.max(0, Number(req.query.since) || 0);
-  res.json({
+function buildPullPayload(since, have) {
+  const list = since === 0 ? cards : cards.filter((c) => (c.hubRev || 0) > since);
+  return {
     ok: true,
     storageMode: STORAGE_MODE,
     bootId: HUB_BOOT_ID,
     rev: hubRevision,
     cardsTotal: cards.length,
-    // since=0 は全件返す (起動直後のカードは hubRev=0 で差分に乗らないため)
-    cards: (since === 0 ? cards : cards.filter((c) => (c.hubRev || 0) > since)).map((c) => ({ ...c, image: undefined })),
+    // since=0 は全件返す (起動直後のカードは hubRev=0 で差分に乗らないため)。
+    // have に同じ updatedAt があるカードは、受け手が既に同じ版を持っているので
+    // 画像データ (composite / image) を省いた軽量版で返す (再同期の通信量を減らす)
+    cards: list.map((c) => {
+      if (have && Number(have[c.id]) === (c.updatedAt || 0) && (c.compositeDataUrl || c.imageDataUrl)) {
+        return { ...c, image: undefined, imageDataUrl: undefined, compositeDataUrl: undefined, light: true };
+      }
+      return { ...c, image: undefined };
+    }),
     tombstones: [...cardTombstones.values()].filter((t) => since === 0 || t.rev > since),
     settings: settingsRev > since ? settingsPayload() : null,
     settingsUpdatedAt,
     announce,
     forceReloadAt,
     serverTime: Date.now(),
-  });
+  };
+}
+app.get('/api/sync/pull', (req, res) => {
+  const since = Math.max(0, Number(req.query.since) || 0);
+  res.json(buildPullPayload(since, null));
+});
+app.post('/api/sync/pull', (req, res) => {
+  const body = req.body || {};
+  const since = Math.max(0, Number(body.since) || 0);
+  const have = body.have && typeof body.have === 'object' ? body.have : null;
+  res.json(buildPullPayload(since, have));
 });
 
 function applySyncPayload(body) {
@@ -2640,6 +2663,7 @@ function applySyncPayload(body) {
   if (Array.isArray(body.cards)) {
     for (const raw of body.cards.slice(0, 200)) {
       if (!raw || !raw.id || !raw.name) { rejected += 1; continue; }
+      if (raw.light) continue; // 軽量版 (画像なし) は「同じ版を保持済み」の合図なので取り込まない
       const incomingUpdated = Number(raw.updatedAt) || Number(raw.createdAt) || 0;
       const tomb = cardTombstones.get(String(raw.id));
       if (tomb && tomb.deletedAt >= incomingUpdated) { rejected += 1; continue; }
@@ -2709,7 +2733,14 @@ async function peerHubSyncOnce(url) {
   const peerRestarted = Boolean(data.bootId && st.bootId && data.bootId !== st.bootId);
   if (data.bootId) st.bootId = data.bootId;
   if (peerRestarted || data.rev < st.pullRev) {
-    const fullRes = await fetch(url + '/api/sync/pull?since=0', { signal: AbortSignal.timeout(10000) });
+    const have = {};
+    for (const c of cards) have[c.id] = c.updatedAt || 0;
+    const fullRes = await fetch(url + '/api/sync/pull', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ since: 0, have }),
+      signal: AbortSignal.timeout(15000),
+    });
     if (!fullRes.ok) return;
     const full = await fullRes.json();
     const appliedFull = applySyncPayload({ cards: full.cards, tombstones: full.tombstones, settings: full.settings });
