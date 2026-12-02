@@ -37,6 +37,11 @@ const CF_TEXT_MODELS = [
 ];
 const POLLINATIONS_TEXT_BASE = process.env.POLLINATIONS_TEXT_BASE || 'https://text.pollinations.ai';
 const POLLINATIONS_TEXT_MODEL = process.env.POLLINATIONS_TEXT_MODEL || 'openai';
+// NVIDIA: OpenAI互換の文章API (要 NVIDIA_API_KEY)。モデルは思考型が多く、
+// reasoning に token を使うため max_tokens は大きめに取る (小さすぎると本文が空になる)。
+const NVIDIA_API_KEY = process.env.NVIDIA_API_KEY || '';
+const NVIDIA_API_BASE = process.env.NVIDIA_API_BASE || 'https://integrate.api.nvidia.com/v1';
+const NVIDIA_TEXT_MODEL = process.env.NVIDIA_TEXT_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b';
 const GEMINI_IMAGE_MODELS = [
   process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
   'gemini-3.1-flash-image',
@@ -730,6 +735,27 @@ async function pollinationsTextConfig(prompt, model) {
   return json;
 }
 
+/** NVIDIA の文章API (OpenAI互換・要キー) でカード設定を作る */
+async function nvidiaTextConfig(prompt) {
+  const res = await fetch(`${NVIDIA_API_BASE}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${NVIDIA_API_KEY}` },
+    body: JSON.stringify({
+      model: NVIDIA_TEXT_MODEL,
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.9,
+      max_tokens: 2048,
+    }),
+  });
+  if (!res.ok) throw new Error(`nvidia text status ${res.status}`);
+  const data = await res.json().catch(() => null);
+  const text = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+  const json = parseCardConfigText(text);
+  if (!json) throw new Error('nvidia text: JSON parse failed');
+  console.log('[nvidia-text] config generated');
+  return json;
+}
+
 /** AI Horde の文章API (匿名キー可・キュー方式) でカード設定を作る。遅いので最後の砦 */
 async function hordeTextConfig(prompt) {
   const headers = { apikey: HORDE_API_KEY, 'Content-Type': 'application/json', 'Client-Agent': 'ai-trading-card-booth:1.0' };
@@ -769,7 +795,7 @@ async function hordeTextConfig(prompt) {
 
 /**
  * カード設定 (文章) の生成: Gemini → Cloudflare文章 → Pollinations文章 →
- * Pollinations別モデル → AI Horde の順に試す (制限対策で段数を増やしてある)。
+ * Pollinations別モデル → NVIDIA (キーがあるとき) → AI Horde の順に試す (制限対策で段数を増やしてある)。
  * 戻り値 { json, source }。全て失敗したら、APIごとの理由をまとめて throw する。
  */
 const searchCache = new Map();
@@ -858,6 +884,12 @@ async function generateCardConfig(role, features, styleAndBg, rarity, onProvider
   try {
     return { json: await pollinationsTextConfig(prompt, 'mistral'), source: 'pollinations-mistral' };
   } catch (err) { attempts.push(`Pollinations Mistral: ${err.message}`); }
+  if (NVIDIA_API_KEY) {
+    notify('nvidia', 'NVIDIA');
+    try {
+      return { json: await nvidiaTextConfig(prompt), source: 'nvidia' };
+    } catch (err) { attempts.push(`NVIDIA: ${err.message}`); }
+  }
   // 最後の砦: AI Horde (匿名・キー不要。キュー方式で遅いが制限で全滅しにくい)
   notify('ai-horde', 'AI Horde');
   try {
