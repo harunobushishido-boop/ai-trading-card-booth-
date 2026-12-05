@@ -2311,10 +2311,10 @@ app.post('/api/admin/device-command', (req, res) => {
 });
 
 // 緊急時: 接続中の全端末を別のサーバー (サブサーバー) へ一斉に移行させる。
-// 移行先は BOOTH_PEER_URLS にある URL だけを許可する (任意のURLへの誘導を防ぐ)。
+// 移行先は許可リスト (既知のブースURL + BOOTH_PEER_URLS) にある URL だけを許可する (任意のURLへの誘導を防ぐ)。
 app.post('/api/admin/migrate', (req, res) => {
   const url = String((req.body && req.body.url) || '').trim().replace(/\/+$/, '');
-  if (!PEER_HUB_URLS.includes(url)) return res.status(400).json({ ok: false, error: '移行先が BOOTH_PEER_URLS にありません' });
+  if (!migrateTargetUrls().includes(url)) return res.status(400).json({ ok: false, error: '移行先が許可リストにありません' });
   const devices = listDevices();
   for (const d of devices) deviceCommands.set(d.deviceId, { type: 'migrate', url, at: Date.now() });
   logAdmin('admin', `全端末をサブサーバーへ移行: ${url} (${devices.length}台)`);
@@ -2416,6 +2416,10 @@ app.get('/api/admin/status', (req, res) => {
         return { url, self: Boolean(pst.self), lastSyncAt: pst.lastSyncAt || 0, lastErrorAt: pst.lastErrorAt || 0, sentTotal: pst.sentTotal || 0, receivedTotal: pst.receivedTotal || 0 };
       }),
     },
+    migrateTargets: migrateTargetUrls().map((url) => {
+      const pst = peerHubState.get(url) || {};
+      return { url, self: Boolean(pst.self), peer: PEER_HUB_URLS.includes(url), lastSyncAt: pst.lastSyncAt || 0, sentTotal: pst.sentTotal || 0, receivedTotal: pst.receivedTotal || 0 };
+    }),
     manualJobs: listGenerationJobs().filter((j) => j.manual),
     generating: listGenerationJobs(),
     nodeId: NODE_ID,
@@ -2717,6 +2721,10 @@ app.post('/api/sync/push', (req, res) => {
 // /api/sync/pull・push でカード・設定・削除記録を共有し合う (外部ストレージ不要)。
 // 相手が再起動して空になっていたら、こちらの全状態を送って修復する。
 const PEER_HUB_URLS = String(process.env.BOOTH_PEER_URLS || '').split(',').map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean);
+// 移行先として常に選べるブースのサーバー一覧 (BOOTH_PEER_URLS の設定が古くても、
+// 既知のサーバーへは管理画面から移行できるようにするための既定値)。BOOTH_KNOWN_URLS で差し替え可能。
+const KNOWN_BOOTH_URLS = String(process.env.BOOTH_KNOWN_URLS || 'https://ai-trading-card-booth.onrender.com,https://ai-trading-card-booth2.onrender.com,https://ai-trading-card-booth3-1eka.onrender.com,https://ai-trading-card-booth4.onrender.com').split(',').map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean);
+function migrateTargetUrls() { return [...new Set([...KNOWN_BOOTH_URLS, ...PEER_HUB_URLS])]; }
 const PEER_HUB_INTERVAL_MS = Math.max(2000, Number(process.env.PEER_HUB_INTERVAL_MS) || 5000);
 const peerHubState = new Map(); // url -> { pullRev, bootId, sentRev, sentSettingsAt, self }
 async function pushToPeer(url, payload, st) {

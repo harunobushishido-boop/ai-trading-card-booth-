@@ -4563,7 +4563,8 @@
       function renderMigrate(d) {
         const box = document.getElementById('console-migrate');
         if (!box) return;
-        const peers = ((d.sync && d.sync.peers) || []).filter((p) => !p.self);
+        const rawTargets = (d.migrateTargets && d.migrateTargets.length) ? d.migrateTargets : ((d.sync && d.sync.peers) || []);
+        const peers = rawTargets.filter((p) => !p.self && p.url !== location.origin);
         const sig = peers.map((p) => p.url).join(',') + '|' + migrateArmUrl;
         if (sig === migrateSig) return;
         migrateSig = sig;
@@ -4573,11 +4574,13 @@
         }
         box.innerHTML = peers.map((p) => {
           const armed = migrateArmUrl === p.url && Date.now() < migrateArmUntil;
-          const stale = !p.lastSyncAt || (Date.now() - p.lastSyncAt > 30000);
+          const notPeer = p.peer === false;
+          const stale = !notPeer && (!p.lastSyncAt || (Date.now() - p.lastSyncAt > 30000));
+          const stateLabel = notPeer ? 'このサーバーとは共有設定なし（移行だけできます）' : (stale ? '最近の同期なし（止まっているかも）' : '同期できています');
           return `<div class="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2">
             <div class="flex-1 min-w-0">
               <div class="font-bold text-slate-100 truncate">${escapeHtml(p.url.replace(/^https?:\/\//, ''))}</div>
-              <div class="text-[10px] ${stale ? 'text-amber-300' : 'text-cyan-300'} font-bold">${stale ? '最近の同期なし（止まっているかも）' : '同期できています'}</div>
+              <div class="text-[10px] ${notPeer ? 'text-slate-400' : (stale ? 'text-amber-300' : 'text-cyan-300')} font-bold">${stateLabel}</div>
             </div>
             <button type="button" data-migrate-url="${escapeHtml(p.url)}" class="${armed ? 'bg-amber-600 hover:bg-amber-500 text-white' : 'bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100'} px-3 py-2 rounded-lg font-bold text-[11px] transition active:scale-95">${armed ? '本当に移行する' : '🔀 ここへ移行'}</button>
           </div>`;
