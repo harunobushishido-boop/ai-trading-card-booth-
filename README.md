@@ -18,7 +18,7 @@
 ## 生成フロー
 
 1. 来場者が MCルミナの3つの質問に回答します。
-2. サーバーが Gemini テキストモデルへ回答を送り、キャラクター設定（名前・必殺技・プロフィール・バッジ）に加えて、**英語の画像生成プロンプト**（「こんなイラストを作って」という指示文）を返信させます。テキストモデルは、実測で動作確認できた `gemini-3.5-flash-lite` を先頭に、`gemini-3.5-flash` → `gemini-3.8-flash` → `gemini-flash-latest` の順にフォールバックします（失敗するモデルを先に試すと文章フェーズが長くなるため。先頭は環境変数 `GEMINI_TEXT_MODEL` で変更可能）。Gemini が全て失敗した場合は、文章の予備APIとして **Cloudflare Workers AI の文章モデル**（画像と同じアカウント・トークン、`CLOUDFLARE_TEXT_MODEL` で変更可）→ **Pollinations の文章API**（キー不要）→ **Pollinations の別モデル (Mistral)** → **NVIDIA の文章API**（`NVIDIA_API_KEY` があるときだけ。OpenAI互換）→ **AI Horde の文章API**（匿名・キー不要、キュー方式で遅いため最後の砦）の順に自動で切り替えます。
+2. サーバーが Gemini テキストモデルへ回答を送り、キャラクター設定（名前・必殺技・プロフィール・バッジ）に加えて、**英語の画像生成プロンプト**（「こんなイラストを作って」という指示文）を返信させます。テキストモデルは、実測で動作確認できた `gemini-3.5-flash-lite` を先頭に、`gemini-3.1-flash-lite` → `gemini-3.5-flash` → `gemini-flash-latest` の順にフォールバックします（失敗するモデルを先に試すと文章フェーズが長くなるため。先頭は環境変数 `GEMINI_TEXT_MODEL` で変更可能）。Gemini が全て失敗した場合は、文章の予備APIとして **Cloudflare Workers AI の文章モデル**（画像と同じアカウント・トークン、`CLOUDFLARE_TEXT_MODEL` で変更可）→ **NVIDIA の文章API**（`NVIDIA_API_KEY` があるときだけ。OpenAI互換）→ **Pollinations の文章API**（キー不要）→ **Pollinations の別モデル (Mistral)** → **AI Horde の文章API**（匿名・キー不要、キュー方式で遅いため最後の砦）の順に自動で切り替えます。
 3. サーバーはそのプロンプトをそのまま **Cloudflare Workers AI**（画像生成API）へ送信し、返ってきた画像をカードに合成します。
 4. Gemini が使えない場合は回答から組み立てたテンプレートプロンプトを送り、Cloudflare も使えない場合は Gemini 画像生成 → フロント内蔵イラストの順にフォールバックします。生成に使ったプロンプトと出所（`imagePromptSource`: `gemini` / `template`）は `/api/generate-card` のレスポンスに含まれます。
 

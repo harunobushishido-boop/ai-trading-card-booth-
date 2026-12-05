@@ -23,9 +23,11 @@ const GEMINI_API_BASE = process.env.GEMINI_API_BASE || 'https://generativelangua
 const GEMINI_TEXT_MODELS = [
   // 2026-11-13 実測で動作確認できた flash-lite を先頭にする (失敗モデルの試行で
   // 文章フェーズが長くなるのを防ぐ)。残りは予備として順に試す。
+  // 2026-12-05: 3.8-flash は 1日の上限 (RPD) を使い切っていたため外し、
+  // 余裕のある 3.1-flash-lite を2番目に入れた。
   process.env.GEMINI_TEXT_MODEL || 'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
   'gemini-3.5-flash',
-  'gemini-3.8-flash',
   'gemini-flash-latest',
 ];
 // 文章生成の予備API: Geminiが全滅したときだけ使う (考えるAPIの切替)。
@@ -794,8 +796,8 @@ async function hordeTextConfig(prompt) {
 }
 
 /**
- * カード設定 (文章) の生成: Gemini → Cloudflare文章 → Pollinations文章 →
- * Pollinations別モデル → NVIDIA (キーがあるとき) → AI Horde の順に試す (制限対策で段数を増やしてある)。
+ * カード設定 (文章) の生成: Gemini → Cloudflare文章 →
+ * NVIDIA (キーがあるとき) → Pollinations別モデル → AI Horde の順に試す (制限対策で段数を増やしてある)。
  * 戻り値 { json, source }。全て失敗したら、APIごとの理由をまとめて throw する。
  */
 const searchCache = new Map();
@@ -875,6 +877,12 @@ async function generateCardConfig(role, features, styleAndBg, rarity, onProvider
       return { json: await cloudflareTextConfig(prompt), source: 'cloudflare' };
     } catch (err) { attempts.push(`Cloudflare: ${err.message}`); }
   }
+  if (NVIDIA_API_KEY) {
+    notify('nvidia', 'NVIDIA');
+    try {
+      return { json: await nvidiaTextConfig(prompt), source: 'nvidia' };
+    } catch (err) { attempts.push(`NVIDIA: ${err.message}`); }
+  }
   notify('pollinations', 'Pollinations');
   try {
     return { json: await pollinationsTextConfig(prompt), source: 'pollinations' };
@@ -884,12 +892,6 @@ async function generateCardConfig(role, features, styleAndBg, rarity, onProvider
   try {
     return { json: await pollinationsTextConfig(prompt, 'mistral'), source: 'pollinations-mistral' };
   } catch (err) { attempts.push(`Pollinations Mistral: ${err.message}`); }
-  if (NVIDIA_API_KEY) {
-    notify('nvidia', 'NVIDIA');
-    try {
-      return { json: await nvidiaTextConfig(prompt), source: 'nvidia' };
-    } catch (err) { attempts.push(`NVIDIA: ${err.message}`); }
-  }
   // 最後の砦: AI Horde (匿名・キー不要。キュー方式で遅いが制限で全滅しにくい)
   notify('ai-horde', 'AI Horde');
   try {
