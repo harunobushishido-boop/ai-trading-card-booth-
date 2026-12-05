@@ -2310,6 +2310,17 @@ app.post('/api/admin/device-command', (req, res) => {
   res.json({ ok: true });
 });
 
+// 緊急時: 接続中の全端末を別のサーバー (サブサーバー) へ一斉に移行させる。
+// 移行先は BOOTH_PEER_URLS にある URL だけを許可する (任意のURLへの誘導を防ぐ)。
+app.post('/api/admin/migrate', (req, res) => {
+  const url = String((req.body && req.body.url) || '').trim().replace(/\/+$/, '');
+  if (!PEER_HUB_URLS.includes(url)) return res.status(400).json({ ok: false, error: '移行先が BOOTH_PEER_URLS にありません' });
+  const devices = listDevices();
+  for (const d of devices) deviceCommands.set(d.deviceId, { type: 'migrate', url, at: Date.now() });
+  logAdmin('admin', `全端末をサブサーバーへ移行: ${url} (${devices.length}台)`);
+  res.json({ ok: true, devices: devices.length });
+});
+
 // 手動完成キューの解決 (完成させた / 破棄した)
 app.post('/api/admin/job-resolve', (req, res) => {
   const jobId = String((req.body && req.body.jobId) || '').slice(0, 64);

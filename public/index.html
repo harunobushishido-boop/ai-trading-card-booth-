@@ -755,6 +755,9 @@
         </div>
         <p id="e2e-test-result" class="hidden mt-2 text-[11px] text-slate-300"></p>
         <p class="text-[10px] text-slate-500 mt-1.5">テストカードは展示には登録されません。「全端末を開き直す」は、ブースと展示の全端末に再読み込みを指示します（この管理タブは開き直しません）。</p>
+        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">🔀 サブサーバーへ移行（緊急時）</h4>
+        <div id="console-migrate" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
+        <p class="text-[10px] text-slate-500 mt-1.5">このサーバーにつながっている全端末（この管理画面も含む）を、選んだサーバーへ移動させます。カードと設定は端末と他のサーバーに残っているので、そのまま続けられます。移行先の管理画面では、もう一度パスワードが必要です。</p>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">📣 全端末へのお知らせ</h4>
         <div class="flex gap-2">
           <input id="announce-input" type="text" maxlength="80" placeholder="例：あと10分で受付終了です" class="flex-1 min-w-0 rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white text-xs font-bold">
@@ -3394,6 +3397,11 @@
             else if (cmd.type === 'mode') {
               location.href = cmd.mode === 'showcase' ? '/?mode=kaiten' : cmd.mode === 'admin' ? '/?mode=admin' : '/';
             }
+            else if (cmd.type === 'migrate' && cmd.url) {
+              // 緊急時のサーバー移行: 同じモードのまま移行先サーバーへ移動する
+              const base = String(cmd.url).replace(/\/+$/, '');
+              location.href = base + (isAdminMode ? '/?mode=admin' : (isShowcaseMode ? '/?mode=kaiten' : '/'));
+            }
           }
         } catch (_) { /* 接続できないときは何もしない */ }
       }
@@ -3835,6 +3843,32 @@
             }
           });
         }
+
+        const migrateBoxEl = document.getElementById('console-migrate');
+        if (migrateBoxEl) migrateBoxEl.addEventListener('click', async (ev) => {
+          const btn = ev.target.closest('[data-migrate-url]');
+          if (!btn) return;
+          const url = btn.getAttribute('data-migrate-url');
+          if (migrateArmUrl !== url || Date.now() >= migrateArmUntil) {
+            migrateArmUrl = url;
+            migrateArmUntil = Date.now() + 4000;
+            migrateSig = '';
+            if (lastAdminData) renderMigrate(lastAdminData);
+            setTimeout(() => {
+              if (migrateArmUrl === url) { migrateArmUrl = ''; migrateSig = ''; if (lastAdminData) renderMigrate(lastAdminData); }
+            }, 4200);
+            return;
+          }
+          migrateArmUrl = '';
+          migrateSig = '';
+          if (lastAdminData) renderMigrate(lastAdminData);
+          try {
+            const res = await fetch('/api/admin/migrate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+            const data = await res.json().catch(() => null);
+            if (res.ok && data && data.ok) { showToast(`全端末（${data.devices}台）を移行します。この画面も移動します`, 'success'); playSound('success'); }
+            else showToast('移行できませんでした', 'error');
+          } catch (_) { showToast('移行できませんでした', 'error'); }
+        });
 
         // ============ 追加機能のバインド (時計・お知らせ・端末遠隔操作・検索・書き出し等) ============
         const clockEl = document.getElementById('console-clock');
@@ -4521,7 +4555,34 @@
       }
 
       const manualJobsCache = new Map();
+      let migrateArmUrl = '';
+      let migrateArmUntil = 0;
+      let migrateSig = '';
+      let lastAdminData = null;
       let manualJobsSig = '';
+      function renderMigrate(d) {
+        const box = document.getElementById('console-migrate');
+        if (!box) return;
+        const peers = ((d.sync && d.sync.peers) || []).filter((p) => !p.self);
+        const sig = peers.map((p) => p.url).join(',') + '|' + migrateArmUrl;
+        if (sig === migrateSig) return;
+        migrateSig = sig;
+        if (!peers.length) {
+          box.innerHTML = '<p class="text-slate-400">サブサーバーが設定されていません（BOOTH_PEER_URLS 未設定）。</p>';
+          return;
+        }
+        box.innerHTML = peers.map((p) => {
+          const armed = migrateArmUrl === p.url && Date.now() < migrateArmUntil;
+          const stale = !p.lastSyncAt || (Date.now() - p.lastSyncAt > 30000);
+          return `<div class="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2">
+            <div class="flex-1 min-w-0">
+              <div class="font-bold text-slate-100 truncate">${escapeHtml(p.url.replace(/^https?:\/\//, ''))}</div>
+              <div class="text-[10px] ${stale ? 'text-amber-300' : 'text-cyan-300'} font-bold">${stale ? '最近の同期なし（止まっているかも）' : '同期できています'}</div>
+            </div>
+            <button type="button" data-migrate-url="${escapeHtml(p.url)}" class="${armed ? 'bg-amber-600 hover:bg-amber-500 text-white' : 'bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100'} px-3 py-2 rounded-lg font-bold text-[11px] transition active:scale-95">${armed ? '本当に移行する' : '🔀 ここへ移行'}</button>
+          </div>`;
+        }).join('');
+      }
       async function refreshAdminStatus() {
         const box = document.getElementById('console-status');
         const logBox = document.getElementById('console-log');
@@ -4585,6 +4646,8 @@
             }
             syncBox.innerHTML = rows.join('');
           }
+          lastAdminData = d;
+          renderMigrate(d);
           const kpiBox = document.getElementById('console-kpis');
           if (kpiBox && d.stats) {
             const upH = Math.floor((d.uptimeSec || 0) / 3600);
