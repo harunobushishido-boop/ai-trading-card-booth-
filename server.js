@@ -2715,7 +2715,7 @@ app.post('/api/sync/push', (req, res) => {
 // カードと設定は「そのサーバーに接続した端末」とだけ共有する。
 // 移行先として選べるブースのサーバー一覧 (管理画面の移行ボタン用)。
 // BOOTH_KNOWN_URLS で差し替え可能。
-const KNOWN_BOOTH_URLS = String(process.env.BOOTH_KNOWN_URLS || 'https://ai-trading-card-booth.onrender.com,https://ai-trading-card-booth2.onrender.com,https://ai-trading-card-booth3-1eka.onrender.com,https://ai-trading-card-booth4.onrender.com').split(',').map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean);
+const KNOWN_BOOTH_URLS = String(process.env.BOOTH_KNOWN_URLS || 'https://cardfactory1.onrender.com,https://cardfactory2.onrender.com').split(',').map((u) => u.trim().replace(/\/+$/, '')).filter(Boolean);
 function migrateTargetUrls() { return [...new Set(KNOWN_BOOTH_URLS)]; }
 
 app.get('*', (req, res) => {
