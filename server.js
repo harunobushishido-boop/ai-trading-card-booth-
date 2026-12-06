@@ -131,6 +131,8 @@ const runtimeSettings = {
   sound: true,
   // 来場者数カウンター (2026-12-06)。管理画面から +/- し、全端末へ設定として配る
   visitorCount: 0,
+  // レア率ブースト (2026-12-06)。レアリティ抽選の合計点に足す (0=通常)
+  rarityBoost: 0,
   // 展示 (回転寿司) の設定。総管理画面から変更し、全端末が /api/status 経由で受け取る
   showcase: { rows: 2, max: 60, speed: 20, cutin: true, paused: false, theme: 'neon' },
 };
@@ -186,6 +188,7 @@ function applySettingsPayload(saved) {
   if (typeof saved.wakeLock === 'boolean') runtimeSettings.wakeLock = saved.wakeLock;
   if (typeof saved.sound === 'boolean') runtimeSettings.sound = saved.sound;
   if (Number.isFinite(saved.visitorCount)) runtimeSettings.visitorCount = Math.max(0, Math.round(saved.visitorCount));
+  if (Number.isFinite(saved.rarityBoost)) runtimeSettings.rarityBoost = Math.min(60, Math.max(0, Math.round(saved.rarityBoost)));
   if (saved.showcase) {
     runtimeSettings.showcase = sanitizeShowcase(saved.showcase, runtimeSettings.showcase);
   }
@@ -587,7 +590,7 @@ function evaluateRarity(role, features, styleAndBg) {
   for (const w of HIGH_KEYWORDS) if (text.includes(w.toLowerCase())) score += 1;
   for (const w of CUTE_KEYWORDS) if (text.includes(w.toLowerCase())) score += 1;
   score = Math.min(score, 8);
-  const total = Math.floor(Math.random() * 100) + score * 4;
+  const total = Math.floor(Math.random() * 100) + score * 4 + (runtimeSettings.rarityBoost || 0);
   if (total >= 97) return 5; // LR
   if (total >= 80) return 4; // UR
   if (total >= 57) return 3; // SR
@@ -2427,6 +2430,7 @@ app.get('/api/admin/status', (req, res) => {
     wakeLock: runtimeSettings.wakeLock,
     sound: runtimeSettings.sound,
     visitorCount: runtimeSettings.visitorCount,
+    rarityBoost: runtimeSettings.rarityBoost,
     announce,
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
     cardCount: cards.length,
@@ -2486,6 +2490,7 @@ app.post('/api/admin/settings', (req, res) => {
     furigana: runtimeSettings.furigana,
     wakeLock: runtimeSettings.wakeLock,
     sound: runtimeSettings.sound,
+    rarityBoost: runtimeSettings.rarityBoost,
     showcase: { ...runtimeSettings.showcase },
   };
   if (body.showcase) {
@@ -2510,16 +2515,18 @@ app.post('/api/admin/settings', (req, res) => {
   if (typeof body.furigana === 'boolean') next.furigana = body.furigana;
   if (typeof body.wakeLock === 'boolean') next.wakeLock = body.wakeLock;
   if (typeof body.sound === 'boolean') next.sound = body.sound;
+  if (Number.isFinite(body.rarityBoost)) next.rarityBoost = Math.min(60, Math.max(0, Math.round(body.rarityBoost)));
   runtimeSettings.imageOrder = next.imageOrder;
   runtimeSettings.imageEnabled = next.imageEnabled;
   runtimeSettings.raceStaggerMs = next.raceStaggerMs;
   runtimeSettings.furigana = next.furigana;
   runtimeSettings.wakeLock = next.wakeLock;
   runtimeSettings.sound = next.sound;
+  runtimeSettings.rarityBoost = next.rarityBoost;
   runtimeSettings.showcase = next.showcase;
   saveRuntimeSettings();
   logAdmin('admin-settings', JSON.stringify(runtimeSettings).slice(0, 240));
-  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, furigana: runtimeSettings.furigana, wakeLock: runtimeSettings.wakeLock, sound: runtimeSettings.sound, showcase: runtimeSettings.showcase });
+  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, furigana: runtimeSettings.furigana, wakeLock: runtimeSettings.wakeLock, sound: runtimeSettings.sound, rarityBoost: runtimeSettings.rarityBoost, showcase: runtimeSettings.showcase });
 });
 
 app.post('/api/admin/test', async (req, res) => {

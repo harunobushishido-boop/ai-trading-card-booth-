@@ -754,6 +754,13 @@
           <button id="btn-visitor-reset-confirm" type="button" class="hidden px-3 py-2 rounded-xl font-bold text-xs bg-red-600 hover:bg-red-500 text-white transition active:scale-95">本当に0にする</button>
         </div>
         <p class="text-[10px] text-slate-500 mt-1.5">来た人を数えるカウンターです。このサーバーにつないだ全端末で共有されます。</p>
+        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">🎲 レア率ブースト</h4>
+        <div class="flex gap-2 flex-wrap">
+          <button type="button" data-rarity-boost="0" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">通常</button>
+          <button type="button" data-rarity-boost="20" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">ブースト</button>
+          <button type="button" data-rarity-boost="40" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">大ブースト</button>
+        </div>
+        <p class="text-[10px] text-slate-500 mt-1.5">レアなカードの出やすさです。このサーバーで作るカード全部に効きます。終盤の盛り上げにどうぞ。</p>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💻 接続中の端末（メモリ・CPU状況）</h4>
         <div id="console-devices" class="space-y-2 text-xs text-slate-200">読み込み中…</div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">⚡ クイック操作</h4>
@@ -3881,6 +3888,22 @@
             postVisitors({ set: 0 });
           });
         }
+        // ============ レア率ブースト ============
+        document.querySelectorAll('[data-rarity-boost]').forEach((b) => {
+          b.addEventListener('click', async () => {
+            const v = Number(b.getAttribute('data-rarity-boost'));
+            try {
+              const res = await fetch('/api/admin/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rarityBoost: v }) });
+              const data = await res.json();
+              if (data && data.ok) {
+                showToast(v === 0 ? 'レア率を通常に戻しました' : `レア率ブーストを +${v} にしました`, 'success');
+                refreshAdminStatus();
+              } else {
+                showToast('レア率の変更に失敗しました', 'error');
+              }
+            } catch (_) { showToast('レア率の変更に失敗しました', 'error'); }
+          });
+        });
         // ============ 全カードZIP保存 (無圧縮ZIPをその場で組み立てる) ============
         function crc32Of(bytes) {
           let table = crc32Of.table;
@@ -4193,7 +4216,7 @@
           try {
             const res = await fetch('/api/admin/status');
             const d = await res.json();
-            const payload = { imageOrder: d.imageOrder, imageEnabled: d.imageEnabled, raceStaggerMs: d.raceStaggerMs, furigana: d.furigana, wakeLock: d.wakeLock, sound: d.sound, showcase: d.showcase };
+            const payload = { imageOrder: d.imageOrder, imageEnabled: d.imageEnabled, raceStaggerMs: d.raceStaggerMs, furigana: d.furigana, wakeLock: d.wakeLock, sound: d.sound, rarityBoost: d.rarityBoost, showcase: d.showcase };
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
@@ -4802,6 +4825,12 @@
           renderMigrate(d);
           const visitorEl = document.getElementById('visitor-count');
           if (visitorEl && Number.isFinite(d.visitorCount)) visitorEl.textContent = d.visitorCount;
+          document.querySelectorAll('[data-rarity-boost]').forEach((b) => {
+            const active = Number(b.getAttribute('data-rarity-boost')) === (Number.isFinite(d.rarityBoost) ? d.rarityBoost : 0);
+            b.className = active
+              ? 'px-3 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md transition active:scale-95'
+              : 'px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95';
+          });
           const kpiBox = document.getElementById('console-kpis');
           if (kpiBox && d.stats) {
             const upH = Math.floor((d.uptimeSec || 0) / 3600);
