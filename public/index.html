@@ -2188,7 +2188,30 @@
         return [];
       }
 
+      // 通信量削減 (2026-12-06): 大きい原画は、保存・送信の前にカード表示に
+      // 十分な大きさへ縮小する。原画はカード枠内 (約654x620px) で表示されるため、
+      // 長辺1024pxのWebPで見た目は変わらず、1枚あたりの転送量が約1/6になる。
+      async function shrinkCardArtForTransfer(card) {
+        try {
+          const url = card && card.imageDataUrl;
+          if (!url || typeof url !== 'string' || !url.startsWith('data:image/')) return;
+          if (url.length < 200000) return; // 小さい原画はそのまま
+          const img = new Image();
+          img.src = url;
+          await img.decode();
+          const scale = Math.min(1, 1024 / Math.max(img.naturalWidth, img.naturalHeight));
+          const cv = document.createElement('canvas');
+          cv.width = Math.max(1, Math.round(img.naturalWidth * scale));
+          cv.height = Math.max(1, Math.round(img.naturalHeight * scale));
+          cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+          let out = cv.toDataURL('image/webp', 0.85);
+          if (!out.startsWith('data:image/webp')) out = cv.toDataURL('image/jpeg', 0.88);
+          if (out.length < url.length) card.imageDataUrl = out;
+        } catch (_) { /* 縮小できなければ元のまま保存する */ }
+      }
+
       async function saveCardToSharedStore(card) {
+        await shrinkCardArtForTransfer(card);
         // 1. サーバーAPIへ保存
         if (state.serverAvailable) {
           try {
