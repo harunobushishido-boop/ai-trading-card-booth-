@@ -757,7 +757,7 @@
         <p class="text-[10px] text-slate-500 mt-1.5">テストカードは展示には登録されません。「全端末を開き直す」は、ブースと展示の全端末に再読み込みを指示します（この管理タブは開き直しません）。</p>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">🔀 サブサーバーへ移行（緊急時）</h4>
         <div id="console-migrate" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
-        <p class="text-[10px] text-slate-500 mt-1.5">このサーバーにつながっている全端末（この管理画面も含む）を、選んだサーバーへ移動させます。カードと設定は端末と他のサーバーに残っているので、そのまま続けられます。移行先の管理画面では、もう一度パスワードが必要です。</p>
+        <p class="text-[10px] text-slate-500 mt-1.5">このサーバーにつながっている全端末（この管理画面も含む）を、選んだサーバーへ移動させます。カードと設定は端末が持っているので、移行先でもそのまま続けられます。移行先の管理画面では、もう一度パスワードが必要です。</p>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">📣 全端末へのお知らせ</h4>
         <div class="flex gap-2">
           <input id="announce-input" type="text" maxlength="80" placeholder="例：あと10分で受付終了です" class="flex-1 min-w-0 rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white text-xs font-bold">
@@ -4642,7 +4642,7 @@
                   rows.push(adminRow('サーバー間共有', !stalePeer, `${escapeHtml(p.url)} ・ 最終同期 ${ago(p.lastSyncAt)} ・ 受信 ${p.receivedTotal}件 / 送信 ${p.sentTotal}件`));
                 }
               } else {
-                rows.push(adminRow('サーバー間共有', null, '未設定（このサーバーにつないだ端末同士だけ共有）'));
+                rows.push(adminRow('サーバー間共有', null, 'なし（このサーバーにつないだ端末同士だけ共有します）'));
               }
             } else {
               rows.push(adminRow('保存方式', true, 'Filebase共有方式'));
