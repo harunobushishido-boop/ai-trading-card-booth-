@@ -129,6 +129,8 @@ const runtimeSettings = {
   furigana: true,
   wakeLock: false,
   sound: true,
+  // 来場者数カウンター (2026-12-06)。管理画面から +/- し、全端末へ設定として配る
+  visitorCount: 0,
   // 展示 (回転寿司) の設定。総管理画面から変更し、全端末が /api/status 経由で受け取る
   showcase: { rows: 2, max: 60, speed: 20, cutin: true, paused: false, theme: 'neon' },
 };
@@ -183,6 +185,7 @@ function applySettingsPayload(saved) {
   if (typeof saved.furigana === 'boolean') runtimeSettings.furigana = saved.furigana;
   if (typeof saved.wakeLock === 'boolean') runtimeSettings.wakeLock = saved.wakeLock;
   if (typeof saved.sound === 'boolean') runtimeSettings.sound = saved.sound;
+  if (Number.isFinite(saved.visitorCount)) runtimeSettings.visitorCount = Math.max(0, Math.round(saved.visitorCount));
   if (saved.showcase) {
     runtimeSettings.showcase = sanitizeShowcase(saved.showcase, runtimeSettings.showcase);
   }
@@ -863,19 +866,33 @@ async function generateCardConfig(role, features, styleAndBg, rarity, onProvider
   const prompt = buildCardConfigPrompt(role, features, styleAndBg, rarity, referenceInfo);
   const notify = (key, name) => { if (onProviderStart) { try { onProviderStart(key, name); } catch (_) { /* 状態表示用 */ } } };
   const attempts = [];
+  // 第1段 (2026-12-06 レース化): Gemini と Cloudflare の両方が使える場合は
+  // 同時に走らせ、速く成功した方を採用する (片方が制限で遅い/詰まっている
+  // ときでも、もう片方の速さで進める)。片方だけの場合は従来どおり順番に試す。
+  const head = [];
   if (GEMINI_API_KEY) {
-    notify('gemini', 'Gemini');
-    try {
-      return { json: await geminiTextConfig(role, features, styleAndBg, rarity, referenceInfo), source: 'gemini' };
-    } catch (err) { attempts.push(`Gemini: ${err.message}`); }
+    head.push({ key: 'gemini', name: 'Gemini', run: () => geminiTextConfig(role, features, styleAndBg, rarity, referenceInfo) });
   } else {
     attempts.push('Gemini: GEMINI_API_KEY が設定されていません');
   }
   if (CF_ACCOUNT_ID && CF_API_TOKEN) {
-    notify('cloudflare', 'Cloudflare');
+    head.push({ key: 'cloudflare', name: 'Cloudflare', run: () => cloudflareTextConfig(prompt) });
+  }
+  if (head.length === 2) {
+    notify('gemini', 'Gemini + Cloudflare');
     try {
-      return { json: await cloudflareTextConfig(prompt), source: 'cloudflare' };
-    } catch (err) { attempts.push(`Cloudflare: ${err.message}`); }
+      const win = await Promise.any(head.map((a) => a.run().then(
+        (json) => ({ json, source: a.key, name: a.name }),
+        (err) => { attempts.push(`${a.name}: ${err.message}`); throw err; }
+      )));
+      notify(win.source, win.name);
+      return { json: win.json, source: win.source };
+    } catch (_) { /* 両方とも失敗したら、次の候補へ */ }
+  } else if (head.length === 1) {
+    notify(head[0].key, head[0].name);
+    try {
+      return { json: await head[0].run(), source: head[0].key };
+    } catch (err) { attempts.push(`${head[0].name}: ${err.message}`); }
   }
   if (NVIDIA_API_KEY) {
     notify('nvidia', 'NVIDIA');
@@ -2332,6 +2349,22 @@ app.post('/api/admin/job-resolve', (req, res) => {
   res.json({ ok: true });
 });
 
+// 来場者数カウンター: delta (+1/-1 など) か set (リセットは set: 0) で更新し、
+// 設定として保存して全端末へ配る
+app.post('/api/admin/visitors', (req, res) => {
+  const body = req.body || {};
+  if (Number.isFinite(body.set)) {
+    runtimeSettings.visitorCount = Math.max(0, Math.round(body.set));
+  } else if (Number.isFinite(body.delta)) {
+    runtimeSettings.visitorCount = Math.max(0, runtimeSettings.visitorCount + Math.round(body.delta));
+  } else {
+    return res.status(400).json({ ok: false, error: 'delta か set を指定してください' });
+  }
+  saveRuntimeSettings();
+  logAdmin('visitors', `来場者数: ${runtimeSettings.visitorCount}`);
+  res.json({ ok: true, visitorCount: runtimeSettings.visitorCount });
+});
+
 app.post('/api/admin/announce', async (req, res) => {
   const text = String((req.body && req.body.text) || '').slice(0, 80);
   if (!text) return res.status(400).json({ ok: false, error: 'text required' });
@@ -2393,6 +2426,7 @@ app.get('/api/admin/status', (req, res) => {
     furigana: runtimeSettings.furigana,
     wakeLock: runtimeSettings.wakeLock,
     sound: runtimeSettings.sound,
+    visitorCount: runtimeSettings.visitorCount,
     announce,
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
     cardCount: cards.length,
