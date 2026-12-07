@@ -1849,6 +1849,7 @@ app.get('/api/status', (req, res) => {
     imageProvider: CF_ACCOUNT_ID && CF_API_TOKEN ? 'cloudflare-workers-ai' : 'pollinations',
     imageProviders: IMAGE_PROVIDER_ORDER,
     furiganaApi: furiganaReady,
+    tts: TTS_CONFIGURED,
     hasFilebase: HAS_FILEBASE,
     storage: STORAGE_MODE === 'device' ? 'device-hub' : HAS_FILEBASE ? 'filebase' : 'server-tmp',
     storageMode: STORAGE_MODE,
@@ -2123,6 +2124,56 @@ app.post('/api/cards/remove', async (req, res) => {
 // ふりがな付与: 内蔵の形態素解析 (kuroshiro + kuromoji) で任意テキストにルビHTMLを付けて返す。
 // クライアント側の辞書でカバーできない生成カード名などに使う。結果はメモリキャッシュ。
 const furiganaCache = new Map();
+// ============ 音声読み上げ (VOICEVOX: 春日部つむぎ) ============
+// 完成カードの解説 (プロフィール) を春日部つむぎの声で合成する。
+// 接続先は2方式: quest = WEB版VOICEVOX API (su-shiki、無料キー VOICEVOX_API_KEY が必要)
+// / engine = VOICEVOXエンジン (VOICEVOX_ENGINE_URL、例 http://localhost:50021)。
+// 未設定のときは 503 を返し、画面のボタンは出ない。
+const TTS_PROVIDER = String(process.env.TTS_PROVIDER || 'quest').toLowerCase();
+const VOICEVOX_API_KEY = String(process.env.VOICEVOX_API_KEY || '').trim();
+const VOICEVOX_TTS_BASE = String(process.env.VOICEVOX_TTS_BASE || 'https://deprecatedapis.tts.quest').replace(/\/+$/, '');
+const VOICEVOX_ENGINE_URL = String(process.env.VOICEVOX_ENGINE_URL || '').replace(/\/+$/, '');
+const VOICEVOX_SPEAKER = Number.isFinite(Number(process.env.VOICEVOX_SPEAKER)) ? Number(process.env.VOICEVOX_SPEAKER) : 8; // 8 = 春日部つむぎ (ノーマル)
+const TTS_CONFIGURED = TTS_PROVIDER === 'engine' ? Boolean(VOICEVOX_ENGINE_URL) : Boolean(VOICEVOX_API_KEY);
+const ttsCache = new Map();
+app.post('/api/tts', async (req, res) => {
+  const text = String((req.body && req.body.text) || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (!text) return res.status(400).json({ ok: false, error: 'text が必要です' });
+  if (!TTS_CONFIGURED) return res.status(503).json({ ok: false, error: '音声APIが未設定です' });
+  const cacheKey = `${TTS_PROVIDER}:${VOICEVOX_SPEAKER}:${text}`;
+  const cached = ttsCache.get(cacheKey);
+  if (cached) { res.set('Content-Type', cached.type); return res.send(cached.buf); }
+  try {
+    let buf;
+    let type = 'audio/wav';
+    if (TTS_PROVIDER === 'engine') {
+      const q = await fetch(`${VOICEVOX_ENGINE_URL}/audio_query?speaker=${VOICEVOX_SPEAKER}&text=${encodeURIComponent(text)}`, { method: 'POST' });
+      if (!q.ok) throw new Error(`audio_query status ${q.status}`);
+      const query = await q.json();
+      const s = await fetch(`${VOICEVOX_ENGINE_URL}/synthesis?speaker=${VOICEVOX_SPEAKER}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query),
+      });
+      if (!s.ok) throw new Error(`synthesis status ${s.status}`);
+      buf = Buffer.from(await s.arrayBuffer());
+    } else {
+      const u = `${VOICEVOX_TTS_BASE}/v2/voicevox/audio/?key=${encodeURIComponent(VOICEVOX_API_KEY)}&speaker=${VOICEVOX_SPEAKER}&text=${encodeURIComponent(text)}`;
+      const r = await fetch(u);
+      type = r.headers.get('content-type') || 'audio/wav';
+      if (!r.ok) throw new Error(`tts status ${r.status}`);
+      if (/json|text/.test(type)) throw new Error('tts: 音声ではない応答が返りました');
+      buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length < 100) throw new Error('tts: 音声が空でした');
+    }
+    if (ttsCache.size > 50) ttsCache.clear();
+    ttsCache.set(cacheKey, { buf, type });
+    res.set('Content-Type', type);
+    res.send(buf);
+  } catch (err) {
+    console.error('tts failed:', err.message);
+    res.status(502).json({ ok: false, error: '音声の生成に失敗しました' });
+  }
+});
+
 app.post('/api/furigana', async (req, res) => {
   try {
     await ensureFuriganaWorker();

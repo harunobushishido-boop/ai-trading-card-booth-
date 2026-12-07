@@ -498,11 +498,17 @@
             <span>🖼️ <ruby>画像<rt>がぞう</rt></ruby>を<ruby>再生成<rt>さいせいせい</rt></ruby></span>
           </button>
 
+          <button id="btn-read-card" type="button" disabled
+            class="hidden px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-emerald-500/25 transition active:scale-95 flex items-center gap-1.5">
+            <span>🔊 <ruby>解説<rt>かいせつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>く</span>
+          </button>
+
           <button id="btn-remove-card" type="button" disabled
             class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-rose-500/25 transition active:scale-95 flex items-center gap-1.5">
             <span>🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>
           </button>
         </div>
+        <p id="tts-credit" class="hidden text-center text-[10px] text-slate-500 pt-1.5">音声：VOICEVOX:春日部つむぎ</p>
       </section>
     </main>
   </div>
@@ -1610,6 +1616,93 @@
         return lines;
       }
 
+      // ===== 解説の読み上げの状態 (リセット処理からも止められるよう外側に置く) =====
+      let ttsAudio = null;
+      let ttsObjectUrl = null;
+      function stopCardSpeech() {
+        if (ttsAudio) { try { ttsAudio.pause(); } catch (_) { /* noop */ } ttsAudio = null; }
+        if (ttsObjectUrl) { URL.revokeObjectURL(ttsObjectUrl); ttsObjectUrl = null; }
+        const b = document.getElementById('btn-read-card');
+        if (b) b.innerHTML = '<span>🔊 <ruby>解説<rt>かいせつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>く</span>';
+      }
+
+      // ===== カード描画用フリガナ (キャンバスへルビを描く) =====
+      const rubySegmentCache = new Map();
+      function parseRubyHtml(html) {
+        const strip = (s) => String(s).replace(/<[^>]+>/g, '');
+        const segments = [];
+        const re = /<ruby>([\s\S]*?)<rt>([\s\S]*?)<\/rt>[\s\S]*?<\/ruby>/g;
+        let last = 0;
+        let m;
+        const raw = String(html || '');
+        while ((m = re.exec(raw)) !== null) {
+          const plain = strip(raw.slice(last, m.index));
+          if (plain) segments.push({ t: plain });
+          const base = strip(m[1]).replace(/\(+$/, '');
+          const reading = strip(m[2]);
+          if (base) segments.push(reading ? { t: base, r: reading } : { t: base });
+          last = m.index + m[0].length;
+        }
+        const tail = strip(raw.slice(last));
+        if (tail) segments.push({ t: tail });
+        return segments.length ? segments : [{ t: strip(raw) }];
+      }
+      async function getRubySegments(text) {
+        const plain = String(text || '');
+        if (!plain) return [{ t: '' }];
+        if (rubySegmentCache.has(plain)) return rubySegmentCache.get(plain);
+        let segments = [{ t: plain }];
+        try {
+          let html = furiganaApiCache.get(plain);
+          if (!html && furiganaApiReady) {
+            const resp = await fetch('/api/furigana', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ texts: [plain] }),
+            });
+            if (resp.ok) {
+              const data = await resp.json();
+              html = (data.results || [])[0];
+              if (html) furiganaApiCache.set(plain, html);
+            }
+          }
+          if (html) segments = parseRubyHtml(html);
+        } catch (_) { /* 読めなければ通常の描画にする */ }
+        rubySegmentCache.set(plain, segments);
+        return segments;
+      }
+      function measureRubySegments(ctx, segments, baseFont, rubyFont) {
+        let total = 0;
+        const widths = segments.map((seg) => {
+          ctx.font = baseFont;
+          let w = ctx.measureText(seg.t).width;
+          if (seg.r) {
+            ctx.font = rubyFont;
+            w = Math.max(w, ctx.measureText(seg.r).width);
+          }
+          total += w;
+          return w;
+        });
+        return { widths, total };
+      }
+      function drawRubySegments(ctx, segments, widths, x, baseY, rubyY, baseFont, rubyFont, baseColor, rubyColor) {
+        let cx = x;
+        segments.forEach((seg, i) => {
+          const w = widths[i];
+          if (seg.r) {
+            ctx.font = rubyFont;
+            ctx.fillStyle = rubyColor;
+            ctx.textAlign = 'center';
+            ctx.fillText(seg.r, cx + w / 2, rubyY);
+          }
+          ctx.font = baseFont;
+          ctx.fillStyle = baseColor;
+          ctx.textAlign = 'center';
+          ctx.fillText(seg.t, cx + w / 2, baseY);
+          cx += w;
+        });
+        ctx.textAlign = 'left';
+      }
+
       async function renderCardToCanvas(canvas, card) {
         if (!canvas || !card) return;
         const ctx = canvas.getContext('2d');
@@ -1630,6 +1723,29 @@
             ctx.drawImage(fullImg, 0, 0, W, H);
             return;
           } catch (_) { /* 読めなければ通常の描画にフォールバック */ }
+        }
+
+        // フリガナ (画面のふりがな設定がオンのときだけ、名前・必殺技・解説にルビを付ける)
+        const useRuby = (() => {
+          try {
+            // 設定の保存値 (全端末共通設定のミラー) を正とする。展示側のクラスは見ない
+            const stored = localStorage.getItem('booth-furigana');
+            if (stored) return stored !== 'off';
+            const ba = document.getElementById('booth-app');
+            const sa = document.getElementById('showcase-app');
+            return Boolean((ba && ba.classList.contains('furigana-on')) || (sa && sa.classList.contains('furigana-on')));
+          } catch (_) { return false; }
+        })();
+        let nameSegs = null;
+        let moveSegs = null;
+        let profileSegs = null;
+        if (useRuby) {
+          nameSegs = await getRubySegments(String(card.name || ''));
+          moveSegs = await getRubySegments(String(card.specialMove || ''));
+          profileSegs = await getRubySegments(String(card.profile || '').trim() || 'みんなを笑顔にする、ふしぎな力を持つカード。');
+          if (!nameSegs.some((s) => s.r)) nameSegs = null;
+          if (!moveSegs.some((s) => s.r)) moveSegs = null;
+          if (!profileSegs.some((s) => s.r)) profileSegs = null;
         }
 
         // 1. 外枠ベース（角丸カードフレーム）
@@ -1697,12 +1813,24 @@
         ctx.fillStyle = '#ffffff';
         const cardName = String(card.name || '謎の英雄');
         let nameFontSize = 34;
-        ctx.font = `900 ${nameFontSize}px "Noto Sans JP", sans-serif`;
-        while (ctx.measureText(cardName).width > 420 && nameFontSize > 20) {
-          nameFontSize -= 2;
+        if (nameSegs) {
+          let nm = null;
+          while (nameFontSize > 18) {
+            nm = measureRubySegments(ctx, nameSegs, `900 ${nameFontSize}px "Noto Sans JP", sans-serif`, `700 ${Math.max(9, Math.round(nameFontSize * 0.36))}px "Noto Sans JP", sans-serif`);
+            if (nm.total <= 420) break;
+            nameFontSize -= 2;
+          }
+          drawRubySegments(ctx, nameSegs, nm.widths, 142, 79, 79 - Math.round(nameFontSize * 0.68),
+            `900 ${nameFontSize}px "Noto Sans JP", sans-serif`, `700 ${Math.max(9, Math.round(nameFontSize * 0.36))}px "Noto Sans JP", sans-serif`,
+            '#ffffff', '#a5f3fc');
+        } else {
           ctx.font = `900 ${nameFontSize}px "Noto Sans JP", sans-serif`;
+          while (ctx.measureText(cardName).width > 420 && nameFontSize > 20) {
+            nameFontSize -= 2;
+            ctx.font = `900 ${nameFontSize}px "Noto Sans JP", sans-serif`;
+          }
+          ctx.fillText(cardName, 142, 72);
         }
-        ctx.fillText(cardName, 142, 72);
 
         // レアリティ星表示
         ctx.fillStyle = rarity >= 4 ? '#facc15' : theme.primary;
@@ -1798,12 +1926,24 @@
         ctx.fillStyle = '#facc15';
         const moveText = String(card.specialMove || 'アルティメット・バースト');
         let moveFontSize = 28;
-        ctx.font = `900 ${moveFontSize}px "Noto Sans JP", sans-serif`;
-        while (ctx.measureText(moveText).width > W - 124 && moveFontSize > 18) {
-          moveFontSize -= 2;
+        if (moveSegs) {
+          let mm = null;
+          while (moveFontSize > 16) {
+            mm = measureRubySegments(ctx, moveSegs, `900 ${moveFontSize}px "Noto Sans JP", sans-serif`, `700 ${Math.max(9, Math.round(moveFontSize * 0.38))}px "Noto Sans JP", sans-serif`);
+            if (mm.total <= W - 124) break;
+            moveFontSize -= 2;
+          }
+          drawRubySegments(ctx, moveSegs, mm.widths, 60, boxY + 54, boxY + 40,
+            `900 ${moveFontSize}px "Noto Sans JP", sans-serif`, `700 ${Math.max(9, Math.round(moveFontSize * 0.38))}px "Noto Sans JP", sans-serif`,
+            '#facc15', '#a5f3fc');
+        } else {
           ctx.font = `900 ${moveFontSize}px "Noto Sans JP", sans-serif`;
+          while (ctx.measureText(moveText).width > W - 124 && moveFontSize > 18) {
+            moveFontSize -= 2;
+            ctx.font = `900 ${moveFontSize}px "Noto Sans JP", sans-serif`;
+          }
+          ctx.fillText(moveText, 60, boxY + 46);
         }
-        ctx.fillText(moveText, 60, boxY + 46);
 
         // 区切り線
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
@@ -1815,12 +1955,37 @@
 
         // 一言プロフィール本文（自動折り返し）
         ctx.fillStyle = '#e2e8f0';
-        ctx.font = '500 22px "Noto Sans JP", sans-serif';
         const profileText = String(card.profile || '').trim() || 'みんなを笑顔にする、ふしぎな力を持つカード。';
-        const profileLines = wrapJapaneseText(ctx, profileText, W - 124).slice(0, 3);
-        profileLines.forEach((line, idx) => {
-          ctx.fillText(line, 60, boxY + 108 + idx * 36);
-        });
+        if (profileSegs) {
+          const baseFont = '500 22px "Noto Sans JP", sans-serif';
+          const rubyFont = '700 11px "Noto Sans JP", sans-serif';
+          const tokens = [];
+          for (const seg of profileSegs) {
+            if (seg.r) tokens.push(seg);
+            else for (const ch of seg.t) tokens.push({ t: ch });
+          }
+          const lines = [];
+          let cur = [];
+          let curW = 0;
+          for (const tok of tokens) {
+            const w = measureRubySegments(ctx, [tok], baseFont, rubyFont).total;
+            if (cur.length && curW + w > W - 124) { lines.push(cur); cur = []; curW = 0; }
+            cur.push(tok);
+            curW += w;
+          }
+          if (cur.length) lines.push(cur);
+          lines.slice(0, 3).forEach((lineSegs, idx) => {
+            const lm = measureRubySegments(ctx, lineSegs, baseFont, rubyFont);
+            drawRubySegments(ctx, lineSegs, lm.widths, 60, boxY + 113 + idx * 42, boxY + 100 + idx * 42,
+              baseFont, rubyFont, '#e2e8f0', '#a5f3fc');
+          });
+        } else {
+          ctx.font = '500 22px "Noto Sans JP", sans-serif';
+          const profileLines = wrapJapaneseText(ctx, profileText, W - 124).slice(0, 3);
+          profileLines.forEach((line, idx) => {
+            ctx.fillText(line, 60, boxY + 108 + idx * 36);
+          });
+        }
 
         // 6. フッター刻印＆ホログラムシール風エンブレム
         ctx.fillStyle = '#64748b';
@@ -2356,6 +2521,8 @@
         document.getElementById('btn-zoom-photo').disabled = true;
         document.getElementById('btn-remove-card').disabled = true;
         document.getElementById('btn-regen-image').disabled = true;
+        document.getElementById('btn-read-card').disabled = true;
+        stopCardSpeech();
 
         appendChatMessage(
           'mc',
@@ -2629,6 +2796,7 @@
         document.getElementById('btn-zoom-photo').disabled = false;
         document.getElementById('btn-remove-card').disabled = false;
         document.getElementById('btn-regen-image').disabled = false;
+        document.getElementById('btn-read-card').disabled = false;
 
         playSound('fanfare', cardObj.rarity);
         showDoneNotification(cardObj, mainCanvas);
@@ -2947,6 +3115,12 @@
           const sa = document.getElementById('showcase-app');
           if (sa) sa.classList.toggle('furigana-on', data.furigana);
           localStorage.setItem('booth-furigana', data.furigana ? 'on' : 'off');
+        }
+        if (data && typeof data.tts === 'boolean') {
+          const rb = document.getElementById('btn-read-card');
+          if (rb) rb.classList.toggle('hidden', !data.tts);
+          const cr = document.getElementById('tts-credit');
+          if (cr) cr.classList.toggle('hidden', !data.tts);
         }
         if (data && typeof data.wakeLock === 'boolean') {
           localStorage.setItem('booth-wakelock', data.wakeLock ? '1' : '0');
@@ -3618,6 +3792,33 @@
 
         // 大きく表示ボタン
         // 画像を再生成ボタン: カード設定はそのまま、イラストだけ作り直す
+        // ===== 解説の読み上げ (VOICEVOX: 春日部つむぎ) =====
+        const readCardBtn = document.getElementById('btn-read-card');
+        if (readCardBtn) readCardBtn.addEventListener('click', async () => {
+          if (ttsAudio) { stopCardSpeech(); return; }
+          const card = state.currentCard;
+          const text = card ? String(card.profile || '').trim() : '';
+          if (!text) { showToast('読み上げる解説がありません', 'info'); return; }
+          readCardBtn.disabled = true;
+          try {
+            const res = await fetch('/api/tts', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ text }),
+            });
+            if (!res.ok) throw new Error('tts ' + res.status);
+            const blob = await res.blob();
+            ttsObjectUrl = URL.createObjectURL(blob);
+            ttsAudio = new Audio(ttsObjectUrl);
+            ttsAudio.onended = () => stopCardSpeech();
+            ttsAudio.onerror = () => { stopCardSpeech(); showToast('音声を再生できませんでした', 'error'); };
+            await ttsAudio.play();
+            readCardBtn.innerHTML = '<span>⏹ <ruby>止<rt>と</rt></ruby>める</span>';
+          } catch (e) {
+            stopCardSpeech();
+            showToast('音声を再生できませんでした', 'error');
+          } finally { readCardBtn.disabled = false; }
+        });
+
         document.getElementById('btn-regen-image').addEventListener('click', async () => {
           const card = state.currentCard;
           if (!card) return;
@@ -3641,6 +3842,10 @@
               return;
             }
             card.imageDataUrl = data.imageDataUrl;
+            // 絵が変わったので、古い完成画像 (合成済みPNG/WebP) は破棄して描き直し、保存し直す。
+            // (合成画像が残っていると描画がそちらを優先してしまい、新しい絵が画面に出ない)
+            delete card.compositeDataUrl;
+            card.storageSaved = false;
             const mainCanvas = document.getElementById('main-card-canvas');
             await renderCardToCanvas(mainCanvas, card);
             // サーバー側のカードも同じidで更新し、展示モニターとFilebaseにも新しい絵を反映する
