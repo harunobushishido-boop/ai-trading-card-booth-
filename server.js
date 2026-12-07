@@ -383,6 +383,14 @@ function ensureFuriganaWorker() {
   furiganaStartPromise.catch(() => { stopFuriganaWorker('start-failed'); });
   return furiganaStartPromise;
 }
+let lastFuriganaWarmAt = 0;
+function warmFuriganaWorkerThrottled() {
+  const now = Date.now();
+  if (furiganaReady || now - lastFuriganaWarmAt < 30000) return;
+  lastFuriganaWarmAt = now;
+  ensureFuriganaWorker().catch(() => {});
+}
+
 async function convertToFuriganaHtml(text) {
   await ensureFuriganaWorker();
   if (!furiganaWorker || !furiganaReady) throw new Error('furigana worker not ready');
@@ -1840,6 +1848,7 @@ app.get('/api/health', (req, res) => {
 
 /** フロントエンド（AI CARD STUDIO デザイン）が起動時に確認するステータス */
 app.get('/api/status', (req, res) => {
+  warmFuriganaWorkerThrottled();
   const payload = {
     ok: true,
     hasApiKey: Boolean(GEMINI_API_KEY),

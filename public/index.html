@@ -508,7 +508,7 @@
             <span>🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>
           </button>
         </div>
-        <p id="tts-credit" class="hidden text-center text-[10px] text-slate-500 pt-1.5">音声：VOICEVOX:春日部つむぎ</p>
+        <p id="tts-credit" class="hidden text-center text-[10px] text-slate-500 pt-1.5">音声：VOICEVOX:<ruby>春日部<rt>かすかべ</rt></ruby>つむぎ</p>
       </section>
     </main>
   </div>
@@ -646,6 +646,10 @@
       <button id="btn-modal-download" type="button"
         class="px-5 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-400 to-emerald-400 text-slate-950 shadow-lg shadow-cyan-500/30 transition active:scale-95">
         ☁️ ストレージに<ruby>保存<rt>ほぞん</rt></ruby>する
+      </button>
+      <button id="btn-modal-read" type="button"
+        class="hidden px-5 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-lg shadow-emerald-500/30 transition active:scale-95">
+        <span>🔊 <ruby>解説<rt>かいせつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>く</span>
       </button>
     </div>
   </div>
@@ -1251,6 +1255,30 @@
         }
       }
 
+      // 画面全体のふりがな漏れを定期的に拾う (エンジン準備前に描かれた文字も後から付け直す)
+      let lastBlanketFuriAt = 0;
+      let lastFuriProbeAt = 0;
+      function blanketFurigana() {
+        if (!furiganaApiReady) {
+          // エンジン準備完了を待つ間も、定期的に再確認する (初回プローブで間に合わないことがある)
+          const now0 = Date.now();
+          if (now0 - lastFuriProbeAt > 15000) {
+            lastFuriProbeAt = now0;
+            probeFuriganaApi();
+          }
+          return;
+        }
+        const now = Date.now();
+        if (now - lastBlanketFuriAt < 4000) return;
+        lastBlanketFuriAt = now;
+        try {
+          for (const id of ['booth-app', 'showcase-app', 'admin-console']) {
+            const el = document.getElementById(id);
+            if (el && !el.classList.contains('hidden')) enhanceFuriganaIn(el);
+          }
+        } catch (_) { /* noop */ }
+      }
+
       // 完成通知: 生成が終わったらカード画像付きの通知を出す (タップで閉じる)
       let doneNotifyTimer = null;
       function showDoneNotification(cardObj, cardCanvas) {
@@ -1268,7 +1296,10 @@
           enhanceFuriganaIn(nameEl);
         }
         const subEl = document.getElementById('done-notify-sub');
-        if (subEl) subEl.textContent = `レアリティ ★${cardObj.rarity || 1} ・ 展示モニターにも出たよ！`;
+        if (subEl) {
+          subEl.innerHTML = annotateFurigana(escapeHtml(`レアリティ ★${cardObj.rarity || 1} ・ 展示モニターにも出たよ！`));
+          enhanceFuriganaIn(subEl);
+        }
         box.classList.remove('hidden');
         const inner = box.firstElementChild;
         if (inner) {
@@ -1300,6 +1331,7 @@
         toast.className = `px-4 py-2.5 rounded-xl border shadow-xl text-xs font-bold backdrop-blur-md msg-pop ${colors[variant] || colors.info}`;
         toast.innerHTML = annotateFurigana(escapeHtml(message));
         container.appendChild(toast);
+        enhanceFuriganaIn(toast);
 
         setTimeout(() => {
           toast.style.opacity = '0';
@@ -1622,8 +1654,56 @@
       function stopCardSpeech() {
         if (ttsAudio) { try { ttsAudio.pause(); } catch (_) { /* noop */ } ttsAudio = null; }
         if (ttsObjectUrl) { URL.revokeObjectURL(ttsObjectUrl); ttsObjectUrl = null; }
-        const b = document.getElementById('btn-read-card');
-        if (b) b.innerHTML = '<span>🔊 <ruby>解説<rt>かいせつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>く</span>';
+        for (const id of ['btn-read-card', 'btn-modal-read']) {
+          const b = document.getElementById(id);
+          if (b) b.innerHTML = '<span>🔊 <ruby>解説<rt>かいせつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>く</span>';
+        }
+        // 展示レーンのカードにつけた読み上げボタンも元に戻す
+        document.querySelectorAll('.sc-speak-btn').forEach((el) => { el.textContent = '🔊'; });
+      }
+
+      // 解説の読み上げトグル (ブースのボタン・拡大モーダル共用)
+      async function toggleCardSpeech(text, btn) {
+        if (ttsAudio) { stopCardSpeech(); return; }
+        if (!text) { showToast('読み上げる解説がありません', 'info'); return; }
+        if (btn) btn.disabled = true;
+        try {
+          const res = await fetch('/api/tts', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text }),
+          });
+          if (!res.ok) throw new Error('tts ' + res.status);
+          const blob = await res.blob();
+          ttsObjectUrl = URL.createObjectURL(blob);
+          ttsAudio = new Audio(ttsObjectUrl);
+          ttsAudio.onended = () => stopCardSpeech();
+          ttsAudio.onerror = () => { stopCardSpeech(); showToast('音声を再生できませんでした', 'error'); };
+          await ttsAudio.play();
+          if (btn) btn.innerHTML = '<span>⏹ <ruby>止<rt>と</rt></ruby>める</span>';
+        } catch (e) {
+          stopCardSpeech();
+          showToast('音声を再生できませんでした', 'error');
+        } finally { if (btn) btn.disabled = false; }
+      }
+
+      // 展示の新着カットイン用: 自動で解説を読み上げる (操作履歴がないとブラウザに止められるので、そのときは静かにあきらめる)
+      async function attemptAutoSpeech(card) {
+        if (ttsAudio || !card) return;
+        const text = String(card.profile || '').trim();
+        if (!text) return;
+        try {
+          const res = await fetch('/api/tts', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text }),
+          });
+          if (!res.ok) return;
+          const blob = await res.blob();
+          ttsObjectUrl = URL.createObjectURL(blob);
+          ttsAudio = new Audio(ttsObjectUrl);
+          ttsAudio.onended = () => stopCardSpeech();
+          ttsAudio.onerror = () => stopCardSpeech();
+          await ttsAudio.play();
+        } catch (_) { stopCardSpeech(); }
       }
 
       // ===== カード描画用フリガナ (キャンバスへルビを描く) =====
@@ -1639,7 +1719,7 @@
           const plain = strip(raw.slice(last, m.index));
           if (plain) segments.push({ t: plain });
           const base = strip(m[1]).replace(/\(+$/, '');
-          const reading = strip(m[2]);
+          const reading = strip(m[2]).replace(/[ァ-ヶ]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0x60));
           if (base) segments.push(reading ? { t: base, r: reading } : { t: base });
           last = m.index + m[0].length;
         }
@@ -1647,6 +1727,15 @@
         if (tail) segments.push({ t: tail });
         return segments.length ? segments : [{ t: strip(raw) }];
       }
+      // ふりがなAPIへの問い合わせ (同じ文の並行リクエストは1つにまとめる)。
+      // 2026-12-07修正: 以前は furiganaApiReady が false の間は /api/furigana を
+      // 一度も呼ばず、/api/status の furiganaApi が true になるのを待つだけだった。
+      // ところがサーバー側は /api/furigana を呼ばれて初めて解析ワーカーを起動する
+      // ため、誰も呼ばなければいつまでも false のまま (冷えたまま) になり、
+      // カード描画は常にルビなしで進んでいた。ここでは準備状態に関わらず呼ぶ:
+      // サーバー側がワーカー起動を待ってから変換するので、初回は数秒〜十数秒
+      // かかることがあるが、成功すれば furiganaApiReady を立てて以降は速くなる。
+      const furiganaFetchPending = new Map();
       async function getRubySegments(text) {
         const plain = String(text || '');
         if (!plain) return [{ t: '' }];
@@ -1654,15 +1743,25 @@
         let segments = [{ t: plain }];
         try {
           let html = furiganaApiCache.get(plain);
-          if (!html && furiganaApiReady) {
-            const resp = await fetch('/api/furigana', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ texts: [plain] }),
-            });
-            if (resp.ok) {
-              const data = await resp.json();
-              html = (data.results || [])[0];
-              if (html) furiganaApiCache.set(plain, html);
+          if (!html) {
+            let pending = furiganaFetchPending.get(plain);
+            if (!pending) {
+              pending = (async () => {
+                const resp = await fetch('/api/furigana', {
+                  method: 'POST', headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ texts: [plain] }),
+                });
+                if (!resp.ok) return null;
+                const data = await resp.json();
+                return (data.results || [])[0] || null;
+              })();
+              furiganaFetchPending.set(plain, pending);
+              pending.finally(() => furiganaFetchPending.delete(plain));
+            }
+            html = await pending;
+            if (html) {
+              furiganaApiCache.set(plain, html);
+              furiganaApiReady = true;
             }
           }
           if (html) segments = parseRubyHtml(html);
@@ -1716,15 +1815,6 @@
 
         ctx.clearRect(0, 0, W, H);
 
-        // Filebaseから復元したカードは、完成済みPNG (枠・文字まで焼き込み済み) を全面に描く
-        if ((card.restoredComposite && card.imageDataUrl) || card.compositeDataUrl) {
-          try {
-            const fullImg = await loadImageAsync(card.compositeDataUrl || card.imageDataUrl);
-            ctx.drawImage(fullImg, 0, 0, W, H);
-            return;
-          } catch (_) { /* 読めなければ通常の描画にフォールバック */ }
-        }
-
         // フリガナ (画面のふりがな設定がオンのときだけ、名前・必殺技・解説にルビを付ける)
         const useRuby = (() => {
           try {
@@ -1736,13 +1826,29 @@
             return Boolean((ba && ba.classList.contains('furigana-on')) || (sa && sa.classList.contains('furigana-on')));
           } catch (_) { return false; }
         })();
+
+        // 2026-12-07修正: 完成済みPNG (compositeDataUrl) が残っていると、ここで
+        // そのまま描いて return していたため、ルビが付くはずの描画に一切到達せず、
+        // 一度ルビなしで焼かれたカードは以後ずっとルビなしのままだった。
+        // ふりがなONのときは合成済み画像を使わず、原画+文字から描き直す。
+        // ただし Filebase復元カード (restoredComposite) は imageDataUrl 自体が
+        // 完成画像なので描き直せず、従来どおり合成画像を使う。
+        if ((card.restoredComposite && card.imageDataUrl) || (card.compositeDataUrl && !useRuby)) {
+          try {
+            const fullImg = await loadImageAsync(card.compositeDataUrl || card.imageDataUrl);
+            ctx.drawImage(fullImg, 0, 0, W, H);
+            return;
+          } catch (_) { /* 読めなければ通常の描画にフォールバック */ }
+        }
         let nameSegs = null;
         let moveSegs = null;
         let profileSegs = null;
+        let hissatsuSegs = null;
         if (useRuby) {
           nameSegs = await getRubySegments(String(card.name || ''));
           moveSegs = await getRubySegments(String(card.specialMove || ''));
           profileSegs = await getRubySegments(String(card.profile || '').trim() || 'みんなを笑顔にする、ふしぎな力を持つカード。');
+          hissatsuSegs = await getRubySegments('必殺技');
           if (!nameSegs.some((s) => s.r)) nameSegs = null;
           if (!moveSegs.some((s) => s.r)) moveSegs = null;
           if (!profileSegs.some((s) => s.r)) profileSegs = null;
@@ -1920,7 +2026,17 @@
         ctx.textBaseline = 'top';
         ctx.fillStyle = theme.primary;
         ctx.font = '900 17px "Orbitron", "Noto Sans JP", sans-serif';
-        ctx.fillText('⚡ SPECIAL MOVE // 必殺技', 60, boxY + 18);
+        if (hissatsuSegs) {
+          const labelPrefix = '⚡ SPECIAL MOVE // ';
+          ctx.fillText(labelPrefix, 60, boxY + 18);
+          const prefixW = ctx.measureText(labelPrefix).width;
+          const labelBaseFont = '900 17px "Orbitron", "Noto Sans JP", sans-serif';
+          const labelRubyFont = '700 9px "Noto Sans JP", sans-serif';
+          const lm = measureRubySegments(ctx, hissatsuSegs, labelBaseFont, labelRubyFont);
+          drawRubySegments(ctx, hissatsuSegs, lm.widths, 60 + prefixW, boxY + 18, boxY + 7, labelBaseFont, labelRubyFont, theme.primary, '#e0f2fe');
+        } else {
+          ctx.fillText('⚡ SPECIAL MOVE // 必殺技', 60, boxY + 18);
+        }
 
         // 必殺技名
         ctx.fillStyle = '#facc15';
@@ -2717,11 +2833,15 @@
             const queueNote = (jd.queue && jd.queue.total > 1)
               ? `（今は${jd.queue.total}人が同時に作っています。あなたは${jd.queue.position}番目です）`
               : (typeof job.elapsedSec === 'number' ? `（経過時間：${job.elapsedSec}秒）` : '');
+            const setForgingText = (t) => {
+              forgingTextEl.innerHTML = annotateFurigana(escapeHtml(t));
+              enhanceFuriganaIn(forgingTextEl);
+            };
             if (job.phase === 'text') {
-              forgingTextEl.textContent = `カードの文章（名前・必殺技・プロフィール）を考えています…${queueNote}`;
+              setForgingText(`カードの文章（名前・必殺技・プロフィール）を考えています…${queueNote}`);
             } else if (job.phase === 'image') {
               const pn = providerShortNames[job.providerKey] || '';
-              forgingTextEl.textContent = pn ? `絵を描いています…（${pn}で生成中）${queueNote}` : `絵を描いています…${queueNote}`;
+              setForgingText(pn ? `絵を描いています…（${pn}で生成中）${queueNote}` : `絵を描いています…${queueNote}`);
             }
           } catch (_) { /* 状態表示だけなので失敗しても生成は続ける */ }
         }, 1200);
@@ -2888,6 +3008,9 @@
         if (!targetCard) return;
 
         state.modalCard = targetCard;
+        stopCardSpeech();
+        const modalReadBtn = document.getElementById('btn-modal-read');
+        if (modalReadBtn) modalReadBtn.classList.toggle('hidden', !state.ttsAvailable);
         const modal = document.getElementById('photo-modal');
         const canvas = document.getElementById('modal-card-canvas');
         modal.classList.remove('hidden');
@@ -3117,6 +3240,7 @@
           localStorage.setItem('booth-furigana', data.furigana ? 'on' : 'off');
         }
         if (data && typeof data.tts === 'boolean') {
+          state.ttsAvailable = !!data.tts;
           const rb = document.getElementById('btn-read-card');
           if (rb) rb.classList.toggle('hidden', !data.tts);
           const cr = document.getElementById('tts-credit');
@@ -3258,6 +3382,7 @@
         enhanceFuriganaIn(caption);
 
         await renderCardToCanvas(canvas, card);
+        if (state.ttsAvailable) attemptAutoSpeech(card);
         overlay.classList.remove('hidden');
         playSound('fanfare', card.rarity);
 
@@ -3404,6 +3529,23 @@
                 </div>
               `;
 
+              if (state.ttsAvailable) {
+                // 2026-12-07: 展示画面でも解説を聞けるようにする。以前は飾りの
+                // バッジ (pointer-events-none) だけで、タップしても何も起きず、
+                // カードをタップ→拡大モーダルのボタンまで行かないと聞けなかった。
+                const speakBadge = document.createElement('button');
+                speakBadge.type = 'button';
+                speakBadge.title = 'タップで解説を聞く';
+                speakBadge.className = 'sc-speak-btn absolute -top-2 -right-2 z-10 w-7 h-7 rounded-full bg-emerald-600 text-white text-sm flex items-center justify-center shadow-lg cursor-pointer';
+                speakBadge.textContent = '🔊';
+                speakBadge.addEventListener('click', (ev) => {
+                  ev.stopPropagation(); // カードのタップ (拡大モーダル) を開かない
+                  if (ttsAudio) { stopCardSpeech(); return; }
+                  speakBadge.textContent = '⏹';
+                  toggleCardSpeech(String(card.profile || '').trim(), null);
+                });
+                cardFrame.appendChild(speakBadge);
+              }
               itemEl.appendChild(cardFrame);
               itemEl.appendChild(pedestal);
               // ふりがな強化は非同期で、終わると名前の幅が変わることがある。
@@ -3639,9 +3781,16 @@
           }, 5000);
         }
 
+        setInterval(() => { if (!document.hidden) blanketFurigana(); }, 5000);
+
         // モーダル共通イベント
         document.getElementById('btn-close-photo-modal').addEventListener('click', () => {
+          stopCardSpeech();
           document.getElementById('photo-modal').classList.add('hidden');
+        });
+        document.getElementById('btn-modal-read').addEventListener('click', () => {
+          const card = state.modalCard;
+          toggleCardSpeech(card ? String(card.profile || '').trim() : '', document.getElementById('btn-modal-read'));
         });
         document.getElementById('btn-modal-download').addEventListener('click', () => {
           saveCardPngToStorage(state.modalCard || state.currentCard);
@@ -3794,29 +3943,9 @@
         // 画像を再生成ボタン: カード設定はそのまま、イラストだけ作り直す
         // ===== 解説の読み上げ (VOICEVOX: 春日部つむぎ) =====
         const readCardBtn = document.getElementById('btn-read-card');
-        if (readCardBtn) readCardBtn.addEventListener('click', async () => {
-          if (ttsAudio) { stopCardSpeech(); return; }
+        if (readCardBtn) readCardBtn.addEventListener('click', () => {
           const card = state.currentCard;
-          const text = card ? String(card.profile || '').trim() : '';
-          if (!text) { showToast('読み上げる解説がありません', 'info'); return; }
-          readCardBtn.disabled = true;
-          try {
-            const res = await fetch('/api/tts', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ text }),
-            });
-            if (!res.ok) throw new Error('tts ' + res.status);
-            const blob = await res.blob();
-            ttsObjectUrl = URL.createObjectURL(blob);
-            ttsAudio = new Audio(ttsObjectUrl);
-            ttsAudio.onended = () => stopCardSpeech();
-            ttsAudio.onerror = () => { stopCardSpeech(); showToast('音声を再生できませんでした', 'error'); };
-            await ttsAudio.play();
-            readCardBtn.innerHTML = '<span>⏹ <ruby>止<rt>と</rt></ruby>める</span>';
-          } catch (e) {
-            stopCardSpeech();
-            showToast('音声を再生できませんでした', 'error');
-          } finally { readCardBtn.disabled = false; }
+          toggleCardSpeech(card ? String(card.profile || '').trim() : '', readCardBtn);
         });
 
         document.getElementById('btn-regen-image').addEventListener('click', async () => {
@@ -3977,7 +4106,7 @@
           if (!adminUnlocked) { showAdminPasswordModal(); return; }
           consoleEl.classList.remove('hidden');
           if (consoleStatusTimer) clearInterval(consoleStatusTimer);
-          consoleStatusTimer = setInterval(() => { if (!document.hidden) refreshAdminStatus(); }, 2000);
+          consoleStatusTimer = setInterval(() => { if (!document.hidden) { refreshAdminStatus(); blanketFurigana(); } }, 2000);
           playSound('success');
           updateAdminModeUI();
           if (typeof updateNotifyUI === 'function') updateNotifyUI();
@@ -5160,6 +5289,9 @@
               </div>`;
             }).join('') : '<p class="text-slate-500">まだ報告している端末がありません（各端末でページを開くと1秒ごとに報告されます）</p>';
           }
+          // 再描画した管理画面にも、その場でふりがなを付け直す
+          const consoleEl = document.getElementById('admin-console');
+          if (consoleEl) enhanceFuriganaIn(consoleEl);
         } catch (err) {
           box.innerHTML = adminRow('サーバー', false, `状態取得に失敗: ${err.message}`);
           const statsBox2 = document.getElementById('console-stats');
