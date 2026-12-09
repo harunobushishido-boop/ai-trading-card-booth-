@@ -298,7 +298,7 @@ const STORAGE_MODE = String(process.env.BOOTH_STORAGE || 'device').toLowerCase()
 const USE_FILEBASE = HAS_FILEBASE && STORAGE_MODE === 'filebase';
 let hubRevision = 0; // ハブの変更通し番号 (端末同期の差分取得に使う)
 let settingsRev = 0; // 設定が最後に変わったときの hubRevision
-function nextRev() { hubRevision += 1; return hubRevision; }
+function nextRev() { hubRevision += 1; if (HUB_BACKUP_ENABLED) hubBackup.dirty = true; return hubRevision; }
 // カード一覧のメタデータを Filebase に保存する際のキー。再起動時にここから復元する
 const FB_INDEX_KEY = 'index/cards.json';
 const FB_SETTINGS_KEY = 'index/settings.json';
@@ -306,6 +306,34 @@ const FB_ANNOUNCE_KEY = 'index/announce.json';
 const FB_META_PREFIX = 'meta/';
 // 同じリポジトリから複数のサーバーを立てる場合の識別名 (任意。管理画面の表示用)
 const NODE_ID = process.env.BOOTH_NODE_ID || '';
+// ===== 端末キャッシュ方式のバケット・バックアップ (Altare U3 等の S3 互換) =====
+// device モードでも FILEBASE_* (エンドポイント+キー+バケット) が揃っていれば、
+// ハブの状態 (カード・tombstone・設定) を1つの JSON オブジェクトとして定期的に
+// バケットへ保存し、起動直後にハブが空なら自動で復元する。これにより
+// 「全端末オフ + サーバー再起動」でカードが消える弱点を塞ぐ。
+// filebase モード自体の動作には一切触れない (あちらは従来通り)。
+// NODE_ID は BOOTH_NODE_ID 明示時のみ非空。その場合だけキーをノード別にする
+// (3台で1バケット共有時は NODE_ID を付けない = 同じキーを全台で共有する)。
+const HUB_BACKUP_ENABLED = STORAGE_MODE === 'device' && HAS_FILEBASE && Boolean((process.env.FILEBASE_ENDPOINT || '').trim());
+const HUB_BACKUP_KEY = NODE_ID ? `backup/${NODE_ID}/hub-state.json` : 'backup/hub-state.json';
+const hubBackup = {
+  dirty: false, // ハブに未保存の変更があるか (nextRev が立てる)
+  lastRev: 0, // 最後に保存した時点の hubRevision
+  lastBackupAt: null, // ISO文字列
+  lastRestoreAt: null, // ISO文字列
+  lastError: null, // 直近のバックアップ/復元エラー
+  restored: false, // 起動時復元を試行済みか
+  restoreDone: false, // 起動時復元が完了 (成否不問) したか。以後でないと保存しない (復元前の空スナップショットで上書きしないため)
+  deviceTouched: false, // 起動後に端末からの sync push / カード登録があったか (復元の可否判定)
+};
+function hubBackupStatus() {
+  return {
+    enabled: HUB_BACKUP_ENABLED,
+    lastBackupAt: hubBackup.lastBackupAt,
+    lastRestoreAt: hubBackup.lastRestoreAt,
+    lastError: hubBackup.lastError,
+  };
+}
 let fbRestoreDone = false;
 let fbIndexTimer = null;
 let fbSettingsRestoreDone = false;
@@ -1872,6 +1900,7 @@ app.get('/api/status', (req, res) => {
     forceReloadAt,
     announce,
     nodeId: NODE_ID,
+    storageBackup: hubBackupStatus(),
   };
   // 開きっぱなしの端末が1〜5秒ごとに取りに来るため、内容が変わっていなければ
   // 304 で本体を返さない (帯域の節約)。設定・お知らせ・版数・カード数の変化で ETag が変わる
@@ -2042,6 +2071,7 @@ app.get('/api/cards', (req, res) => {
 
 app.post('/api/cards', async (req, res) => {
   // フロントは { card: {...} } 形式、旧クライアントはフラット形式の両方を受ける
+  hubBackup.deviceTouched = true; // 端末が活動した印 (起動時バックアップ復元の可否判定)
   const body = (req.body && req.body.card) || req.body || {};
   if (!body.name) return res.status(400).json({ error: 'name is required' });
   const id = body.id || `card-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
@@ -2515,6 +2545,7 @@ app.get('/api/admin/status', (req, res) => {
     manualJobs: listGenerationJobs().filter((j) => j.manual),
     generating: listGenerationJobs(),
     nodeId: NODE_ID,
+    storageBackup: hubBackupStatus(),
     log: adminLog,
   });
 });
@@ -2806,10 +2837,89 @@ function applySyncPayload(body) {
   return { accepted, rejected };
 }
 app.post('/api/sync/push', (req, res) => {
+  hubBackup.deviceTouched = true; // 端末が取り込みに来た印 (起動時バックアップ復元の可否判定)
   const result = applySyncPayload(req.body || {});
   if (result.accepted > 0) logAdmin('hub-push', `カード ${result.accepted} 件を取り込み (却下 ${result.rejected} 件)`);
   res.json({ ok: true, ...result, rev: hubRevision, cardsTotal: cards.length });
 });
+
+// ===== バケット・バックアップの保存と復元 (device モード + FILEBASE_* 設定時のみ) =====
+// 保存: ハブに変更がある間、最大60秒に1回だけスナップショットを PUT する。
+// 復元: 起動直後に1回だけ GET し、ハブが空 (サンプルのみ) で端末からの
+// 取り込みがまだ無い場合に限り、端末同期と同じ applySyncPayload で取り込む。
+function buildHubBackupSnapshot() {
+  return {
+    version: 1,
+    savedAt: Date.now(),
+    nodeId: NODE_ID,
+    // image は imageDataUrl の別名 (重複) なので落とす。復元時に sanitizePushedCard が戻す
+    cards: cards.map((c) => { const copy = { ...c }; delete copy.image; return copy; }),
+    tombstones: [...cardTombstones.values()],
+    settings: settingsPayload(),
+  };
+}
+
+let hubBackupRunning = false;
+async function writeHubBackupNow() {
+  if (!HUB_BACKUP_ENABLED || hubBackupRunning) return;
+  if (!hubBackup.restoreDone) return; // 起動時復元が終わるまでは保存しない (空の状態で良いバックアップを潰さない)
+  if (!hubBackup.dirty && hubRevision === hubBackup.lastRev) return;
+  hubBackupRunning = true;
+  const revAtStart = hubRevision;
+  try {
+    const snapshot = buildHubBackupSnapshot();
+    await filebasePutWithRetry(HUB_BACKUP_KEY, Buffer.from(JSON.stringify(snapshot), 'utf8'), 'application/json');
+    hubBackup.lastBackupAt = new Date().toISOString();
+    hubBackup.lastError = null;
+    hubBackup.lastRev = revAtStart;
+    if (hubRevision === revAtStart) hubBackup.dirty = false;
+    logAdmin('hub-backup', `バケットへバックアップ保存 (${snapshot.cards.length}枚 / rev ${revAtStart})`);
+  } catch (err) {
+    hubBackup.lastError = String((err && err.message) || err).slice(0, 200);
+    logAdmin('hub-backup-error', hubBackup.lastError);
+  } finally {
+    hubBackupRunning = false;
+  }
+}
+
+function startHubBackupLoop() {
+  if (!HUB_BACKUP_ENABLED) return;
+  // 初回は起動直後の変更も早く拾えるよう約5秒後、その後は60秒間隔で保存する
+  setTimeout(() => { writeHubBackupNow().catch(() => {}); }, 5000);
+  setInterval(() => { writeHubBackupNow().catch(() => {}); }, 60000);
+  // 復元の応答が万一返らない場合でも、30秒後には保存を解禁する
+  setTimeout(() => { hubBackup.restoreDone = true; }, 30000);
+}
+
+async function restoreHubFromBackupOnce() {
+  if (!HUB_BACKUP_ENABLED || hubBackup.restored) return;
+  hubBackup.restored = true;
+  try {
+    const buf = await filebaseGetObject(HUB_BACKUP_KEY);
+    if (!buf) { logAdmin('hub-backup-restore', 'バケットにバックアップはありませんでした'); return; }
+    const snapshot = JSON.parse(buf.toString('utf8'));
+    if (!snapshot || !Array.isArray(snapshot.cards)) throw new Error('backup snapshot is invalid');
+    // 復元してよいのは「ハブが空 (サンプルのみ) で、端末からの取り込みがまだ無い」ときだけ
+    const hasRealCards = cards.some((c) => !c.sample);
+    if (hasRealCards || hubBackup.deviceTouched) {
+      logAdmin('hub-backup-restore-skip', 'ハブに既にデータがあるためバックアップ復元はしませんでした');
+      return;
+    }
+    const result = applySyncPayload({
+      cards: snapshot.cards,
+      tombstones: Array.isArray(snapshot.tombstones) ? snapshot.tombstones : [],
+      settings: snapshot.settings && typeof snapshot.settings === 'object' ? snapshot.settings : null,
+    });
+    hubBackup.lastRestoreAt = new Date().toISOString();
+    hubBackup.lastError = null;
+    logAdmin('hub-backup-restore', `バケットから復元しました (カード ${result.accepted} 件取り込み)`);
+  } catch (err) {
+    hubBackup.lastError = String((err && err.message) || err).slice(0, 200);
+    logAdmin('hub-backup-restore-error', hubBackup.lastError);
+  } finally {
+    hubBackup.restoreDone = true;
+  }
+}
 
 // ---- サーバー間通信は廃止 (2026-12-06、利用者の決定) ----
 // ハブ同士の共有 (旧 BOOTH_PEER_URLS) は行わない。各サーバーは独立して動き、
@@ -2826,6 +2936,11 @@ app.get('*', (req, res) => {
 app.listen(PORT, '0.0.0.0', () => {
   restoreSettingsFromFilebase();
   restoreCardsFromFilebase();
+  if (HUB_BACKUP_ENABLED) {
+    // 起動直後、端末が再シードしてくる前にバケットからの復元を試みる (適用はハブが空のときだけ)
+    setTimeout(() => { restoreHubFromBackupOnce().catch(() => {}); }, 3000);
+    startHubBackupLoop();
+  }
   if (USE_FILEBASE) {
     // 同期ループ: 通常2秒間隔。Filebaseがエラーの間は最大30秒まで間隔を広げて無駄なリクエストを減らす
     let peerFailStreak = 0;
