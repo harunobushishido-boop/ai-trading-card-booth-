@@ -133,6 +133,10 @@ const runtimeSettings = {
   visitorCount: 0,
   // レア率ブースト (2026-12-06)。レアリティ抽選の合計点に足す (0=通常)
   rarityBoost: 0,
+  // 読み上げ (TTS) の方式と声 (2026-12-15)。方式: fast=高速API(要キー) / slow=低速API(キー不要) / engine=自前エンジン。
+  // 初期値は環境変数 TTS_PROVIDER / VOICEVOX_SPEAKER を引き継ぎ、管理画面で変えたらそちらが優先
+  ttsProvider: String(process.env.TTS_PROVIDER || '').toLowerCase() === 'engine' ? 'engine' : 'fast',
+  ttsSpeaker: (process.env.VOICEVOX_SPEAKER && Number.isFinite(Number(process.env.VOICEVOX_SPEAKER))) ? Number(process.env.VOICEVOX_SPEAKER) : 8,
   // 展示 (回転寿司) の設定。総管理画面から変更し、全端末が /api/status 経由で受け取る
   showcase: { rows: 2, max: 60, speed: 20, cutin: true, paused: false, theme: 'neon' },
 };
@@ -189,6 +193,8 @@ function applySettingsPayload(saved) {
   if (typeof saved.sound === 'boolean') runtimeSettings.sound = saved.sound;
   if (Number.isFinite(saved.visitorCount)) runtimeSettings.visitorCount = Math.max(0, Math.round(saved.visitorCount));
   if (Number.isFinite(saved.rarityBoost)) runtimeSettings.rarityBoost = Math.min(60, Math.max(0, Math.round(saved.rarityBoost)));
+  if (['fast', 'slow', 'engine'].includes(saved.ttsProvider)) runtimeSettings.ttsProvider = saved.ttsProvider;
+  if (Number.isFinite(saved.ttsSpeaker)) runtimeSettings.ttsSpeaker = Math.min(999, Math.max(0, Math.round(saved.ttsSpeaker)));
   if (saved.showcase) {
     runtimeSettings.showcase = sanitizeShowcase(saved.showcase, runtimeSettings.showcase);
   }
@@ -1896,6 +1902,8 @@ app.get('/api/status', (req, res) => {
     furigana: runtimeSettings.furigana,
     wakeLock: runtimeSettings.wakeLock,
     sound: runtimeSettings.sound,
+    ttsProvider: runtimeSettings.ttsProvider,
+    ttsSpeaker: runtimeSettings.ttsSpeaker,
     clientVersion: CLIENT_VERSION,
     forceReloadAt,
     announce,
@@ -2095,6 +2103,9 @@ app.post('/api/cards', async (req, res) => {
     image: imageDataUrl,
     imageDataUrl,
     createdAt: Number(body.createdAt) || Date.now(),
+    // どの端末で作られたかの記録 (管理画面のカード一覧で確認するため)
+    createdByDeviceId: String(body.createdByDeviceId || '').slice(0, 64),
+    createdByDeviceName: String(body.createdByDeviceName || '').slice(0, 40),
   };
   const imageFile = card.image ? saveImageFile(card.id, card.image) : null;
   if (imageFile) card.imageFile = imageFile;
@@ -2111,6 +2122,9 @@ app.post('/api/cards', async (req, res) => {
   touchCard(card);
   if (existingIdx >= 0) {
     card.cardNumber = cards[existingIdx].cardNumber;
+    // 作成端末の記録は初回登録のまま引き継ぐ (画像再生成などの更新で書き換えない)
+    card.createdByDeviceId = cards[existingIdx].createdByDeviceId;
+    card.createdByDeviceName = cards[existingIdx].createdByDeviceName;
     cards[existingIdx] = card;
   } else {
     cards.push(card);
@@ -2163,54 +2177,127 @@ app.post('/api/cards/remove', async (req, res) => {
 // ふりがな付与: 内蔵の形態素解析 (kuroshiro + kuromoji) で任意テキストにルビHTMLを付けて返す。
 // クライアント側の辞書でカバーできない生成カード名などに使う。結果はメモリキャッシュ。
 const furiganaCache = new Map();
-// ============ 音声読み上げ (VOICEVOX: 春日部つむぎ) ============
-// 完成カードの解説 (プロフィール) を春日部つむぎの声で合成する。
-// 接続先は2方式: quest = WEB版VOICEVOX API (su-shiki、無料キー VOICEVOX_API_KEY が必要)
-// / engine = VOICEVOXエンジン (VOICEVOX_ENGINE_URL、例 http://localhost:50021)。
-// 未設定のときは 503 を返し、画面のボタンは出ない。
-const TTS_PROVIDER = String(process.env.TTS_PROVIDER || 'quest').toLowerCase();
-const VOICEVOX_API_KEY = String(process.env.VOICEVOX_API_KEY || '').trim();
+// ============ 音声読み上げ (VOICEVOX) ============
+// 完成カードの解説 (プロフィール) を VOICEVOX の声で合成する。方式は3つ:
+// fast = WEB版VOICEVOX API 高速 (su-shiki、無料キー VOICEVOX_API_KEY が必要。
+//   カンマ区切りで複数キー可。ポイント制で、尽きると notEnoughPoints が返る)
+// slow = WEB版VOICEVOX API 低速 (キー不要。合成完了までポーリングする)
+// engine = VOICEVOXエンジン (VOICEVOX_ENGINE_URL、例 http://localhost:50021)
+// 主方式は管理画面の設定 (runtimeSettings.ttsProvider)。失敗したら残りの
+// 設定済み方式へ fast→slow→engine の順に切り替える。低速は常に使えるため
+// 読み上げボタンは常に出る。
+const VOICEVOX_API_KEYS = String(process.env.VOICEVOX_API_KEY || '').split(',').map((s) => s.trim()).filter(Boolean);
 const VOICEVOX_TTS_BASE = String(process.env.VOICEVOX_TTS_BASE || 'https://deprecatedapis.tts.quest').replace(/\/+$/, '');
+const VOICEVOX_SLOW_API_BASE = String(process.env.VOICEVOX_SLOW_API_BASE || 'https://api.tts.quest').replace(/\/+$/, '');
 const VOICEVOX_ENGINE_URL = String(process.env.VOICEVOX_ENGINE_URL || '').replace(/\/+$/, '');
-const VOICEVOX_SPEAKER = Number.isFinite(Number(process.env.VOICEVOX_SPEAKER)) ? Number(process.env.VOICEVOX_SPEAKER) : 8; // 8 = 春日部つむぎ (ノーマル)
-const TTS_CONFIGURED = TTS_PROVIDER === 'engine' ? Boolean(VOICEVOX_ENGINE_URL) : Boolean(VOICEVOX_API_KEY);
+const TTS_CONFIGURED = true; // 低速APIはキー不要で常に使える
 const ttsCache = new Map();
+let ttsLastGoodKeyIndex = 0; // 高速APIで最後に成功したキーの位置 (次回はそこから試す)
+let ttsLastError = null; // 直近の上流エラー (管理画面の状態タブに出す)
+let ttsLastErrorAt = null;
+function recordTtsError(message) {
+  if (message !== ttsLastError) logAdmin('tts-error', message);
+  ttsLastError = message;
+  ttsLastErrorAt = new Date().toISOString();
+}
+function ttsConfiguredProviders() {
+  return { fast: VOICEVOX_API_KEYS.length > 0, slow: true, engine: Boolean(VOICEVOX_ENGINE_URL) };
+}
+// 高速APIのエラー応答から種別 (invalidApiKey / failed / notEnoughPoints) を取り出す
+function parseFastTtsError(status, buf) {
+  const body = buf ? buf.toString('utf8').slice(0, 500) : '';
+  const known = body.match(/invalidApiKey|notEnoughPoints|failed/);
+  if (known) return known[0];
+  try {
+    const j = JSON.parse(body);
+    const v = j && (j.errorType || j.type || j.error || j.code || j.message);
+    if (typeof v === 'string' && v) return v.slice(0, 60);
+  } catch (_) { /* JSONでなければステータスだけ */ }
+  return `HTTP ${status}`;
+}
+async function ttsViaFast(text, speaker) {
+  let lastErr = null;
+  for (let i = 0; i < VOICEVOX_API_KEYS.length; i++) {
+    const idx = (ttsLastGoodKeyIndex + i) % VOICEVOX_API_KEYS.length;
+    try {
+      const u = `${VOICEVOX_TTS_BASE}/v2/voicevox/audio/?key=${encodeURIComponent(VOICEVOX_API_KEYS[idx])}&speaker=${speaker}&text=${encodeURIComponent(text)}`;
+      const r = await fetch(u);
+      const type = r.headers.get('content-type') || '';
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (!r.ok || /json|text/.test(type)) throw new Error(parseFastTtsError(r.status, buf));
+      if (buf.length < 100) throw new Error('音声が空でした');
+      ttsLastGoodKeyIndex = idx;
+      return { buf, type: type || 'audio/wav' };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('キーがありません');
+}
+async function ttsViaSlow(text, speaker) {
+  const u = `${VOICEVOX_SLOW_API_BASE}/v3/voicevox/synthesis?text=${encodeURIComponent(text)}&speaker=${speaker}`;
+  const r = await fetch(u);
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j || j.success !== true || !j.audioStatusUrl || !j.wavDownloadUrl) {
+    throw new Error(`synthesis status ${r.status}`);
+  }
+  const deadline = Date.now() + 180000;
+  for (;;) {
+    const s = await fetch(j.audioStatusUrl);
+    const sj = await s.json().catch(() => null);
+    if (sj && sj.isAudioError) throw new Error('合成エラー (isAudioError)');
+    if (sj && sj.isAudioReady) break;
+    if (Date.now() > deadline) throw new Error('合成が時間内に終わりませんでした');
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+  }
+  const w = await fetch(j.wavDownloadUrl);
+  const type = w.headers.get('content-type') || '';
+  const buf = Buffer.from(await w.arrayBuffer());
+  if (!w.ok || /json|text/.test(type)) throw new Error(`wav download status ${w.status}`);
+  if (buf.length < 100) throw new Error('音声が空でした');
+  return { buf, type: type || 'audio/wav' };
+}
+async function ttsViaEngine(text, speaker) {
+  const q = await fetch(`${VOICEVOX_ENGINE_URL}/audio_query?speaker=${speaker}&text=${encodeURIComponent(text)}`, { method: 'POST' });
+  if (!q.ok) throw new Error(`audio_query status ${q.status}`);
+  const query = await q.json();
+  const s = await fetch(`${VOICEVOX_ENGINE_URL}/synthesis?speaker=${speaker}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query),
+  });
+  if (!s.ok) throw new Error(`synthesis status ${s.status}`);
+  const buf = Buffer.from(await s.arrayBuffer());
+  if (buf.length < 100) throw new Error('音声が空でした');
+  return { buf, type: 'audio/wav' };
+}
+const TTS_PROVIDER_FUNCS = { fast: ttsViaFast, slow: ttsViaSlow, engine: ttsViaEngine };
 app.post('/api/tts', async (req, res) => {
   const text = String((req.body && req.body.text) || '').replace(/\s+/g, ' ').trim().slice(0, 200);
   if (!text) return res.status(400).json({ ok: false, error: 'text が必要です' });
-  if (!TTS_CONFIGURED) return res.status(503).json({ ok: false, error: '音声APIが未設定です' });
-  const cacheKey = `${TTS_PROVIDER}:${VOICEVOX_SPEAKER}:${text}`;
-  const cached = ttsCache.get(cacheKey);
-  if (cached) { res.set('Content-Type', cached.type); return res.send(cached.buf); }
-  try {
-    let buf;
-    let type = 'audio/wav';
-    if (TTS_PROVIDER === 'engine') {
-      const q = await fetch(`${VOICEVOX_ENGINE_URL}/audio_query?speaker=${VOICEVOX_SPEAKER}&text=${encodeURIComponent(text)}`, { method: 'POST' });
-      if (!q.ok) throw new Error(`audio_query status ${q.status}`);
-      const query = await q.json();
-      const s = await fetch(`${VOICEVOX_ENGINE_URL}/synthesis?speaker=${VOICEVOX_SPEAKER}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query),
-      });
-      if (!s.ok) throw new Error(`synthesis status ${s.status}`);
-      buf = Buffer.from(await s.arrayBuffer());
-    } else {
-      const u = `${VOICEVOX_TTS_BASE}/v2/voicevox/audio/?key=${encodeURIComponent(VOICEVOX_API_KEY)}&speaker=${VOICEVOX_SPEAKER}&text=${encodeURIComponent(text)}`;
-      const r = await fetch(u);
-      type = r.headers.get('content-type') || 'audio/wav';
-      if (!r.ok) throw new Error(`tts status ${r.status}`);
-      if (/json|text/.test(type)) throw new Error('tts: 音声ではない応答が返りました');
-      buf = Buffer.from(await r.arrayBuffer());
-      if (buf.length < 100) throw new Error('tts: 音声が空でした');
+  const speaker = runtimeSettings.ttsSpeaker;
+  const configured = ttsConfiguredProviders();
+  const primary = ['fast', 'slow', 'engine'].includes(runtimeSettings.ttsProvider) ? runtimeSettings.ttsProvider : 'fast';
+  const order = [primary, ...['fast', 'slow', 'engine'].filter((p) => p !== primary)].filter((p) => configured[p]);
+  let lastErr = null;
+  for (let i = 0; i < order.length; i++) {
+    const p = order[i];
+    const cached = ttsCache.get(`${p}:${speaker}:${text}`);
+    if (cached) { res.set('Content-Type', cached.type); return res.send(cached.buf); }
+    try {
+      const { buf, type } = await TTS_PROVIDER_FUNCS[p](text, speaker);
+      if (ttsCache.size > 50) ttsCache.clear();
+      ttsCache.set(`${p}:${speaker}:${text}`, { buf, type });
+      // 第一候補の方式が成功したらエラー表示を消す。予備方式で成功した場合は
+      // 主方式の不調 (ポイント切れ等) が分かるようエラー表示を残す
+      if (i === 0) { ttsLastError = null; ttsLastErrorAt = null; }
+      res.set('Content-Type', type);
+      return res.send(buf);
+    } catch (err) {
+      lastErr = err;
+      recordTtsError(`${p}: ${err.message}`);
     }
-    if (ttsCache.size > 50) ttsCache.clear();
-    ttsCache.set(cacheKey, { buf, type });
-    res.set('Content-Type', type);
-    res.send(buf);
-  } catch (err) {
-    console.error('tts failed:', err.message);
-    res.status(502).json({ ok: false, error: '音声の生成に失敗しました' });
   }
+  console.error('tts failed:', lastErr && lastErr.message);
+  res.status(502).json({ ok: false, error: '音声の生成に失敗しました' });
 });
 
 app.post('/api/furigana', async (req, res) => {
@@ -2521,6 +2608,12 @@ app.get('/api/admin/status', (req, res) => {
     sound: runtimeSettings.sound,
     visitorCount: runtimeSettings.visitorCount,
     rarityBoost: runtimeSettings.rarityBoost,
+    ttsProvider: runtimeSettings.ttsProvider,
+    ttsSpeaker: runtimeSettings.ttsSpeaker,
+    ttsFastConfigured: VOICEVOX_API_KEYS.length > 0,
+    ttsEngineConfigured: Boolean(VOICEVOX_ENGINE_URL),
+    ttsLastError,
+    ttsLastErrorAt,
     announce,
     hasPollinationsToken: Boolean(POLLINATIONS_TOKEN),
     cardCount: cards.length,
@@ -2582,6 +2675,8 @@ app.post('/api/admin/settings', (req, res) => {
     wakeLock: runtimeSettings.wakeLock,
     sound: runtimeSettings.sound,
     rarityBoost: runtimeSettings.rarityBoost,
+    ttsProvider: runtimeSettings.ttsProvider,
+    ttsSpeaker: runtimeSettings.ttsSpeaker,
     showcase: { ...runtimeSettings.showcase },
   };
   if (body.showcase) {
@@ -2607,6 +2702,8 @@ app.post('/api/admin/settings', (req, res) => {
   if (typeof body.wakeLock === 'boolean') next.wakeLock = body.wakeLock;
   if (typeof body.sound === 'boolean') next.sound = body.sound;
   if (Number.isFinite(body.rarityBoost)) next.rarityBoost = Math.min(60, Math.max(0, Math.round(body.rarityBoost)));
+  if (['fast', 'slow', 'engine'].includes(body.ttsProvider)) next.ttsProvider = body.ttsProvider;
+  if (Number.isFinite(body.ttsSpeaker)) next.ttsSpeaker = Math.min(999, Math.max(0, Math.round(body.ttsSpeaker)));
   runtimeSettings.imageOrder = next.imageOrder;
   runtimeSettings.imageEnabled = next.imageEnabled;
   runtimeSettings.raceStaggerMs = next.raceStaggerMs;
@@ -2614,10 +2711,12 @@ app.post('/api/admin/settings', (req, res) => {
   runtimeSettings.wakeLock = next.wakeLock;
   runtimeSettings.sound = next.sound;
   runtimeSettings.rarityBoost = next.rarityBoost;
+  runtimeSettings.ttsProvider = next.ttsProvider;
+  runtimeSettings.ttsSpeaker = next.ttsSpeaker;
   runtimeSettings.showcase = next.showcase;
   saveRuntimeSettings();
   logAdmin('admin-settings', JSON.stringify(runtimeSettings).slice(0, 240));
-  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, furigana: runtimeSettings.furigana, wakeLock: runtimeSettings.wakeLock, sound: runtimeSettings.sound, rarityBoost: runtimeSettings.rarityBoost, showcase: runtimeSettings.showcase });
+  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, furigana: runtimeSettings.furigana, wakeLock: runtimeSettings.wakeLock, sound: runtimeSettings.sound, rarityBoost: runtimeSettings.rarityBoost, ttsProvider: runtimeSettings.ttsProvider, ttsSpeaker: runtimeSettings.ttsSpeaker, showcase: runtimeSettings.showcase });
 });
 
 app.post('/api/admin/test', async (req, res) => {
@@ -2741,6 +2840,8 @@ function sanitizePushedCard(raw) {
     image: imageDataUrl,
     imageDataUrl,
     createdAt: Number(raw.createdAt) || Date.now(),
+    createdByDeviceId: String(raw.createdByDeviceId || '').slice(0, 64),
+    createdByDeviceName: String(raw.createdByDeviceName || '').slice(0, 40),
     updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || Date.now(),
   };
   if (typeof raw.compositeDataUrl === 'string' && raw.compositeDataUrl.length < 6000000) {

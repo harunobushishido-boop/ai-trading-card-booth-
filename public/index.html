@@ -168,12 +168,15 @@
     @media (max-width: 700px) {
       #booth-badge { display: none; }
     }
+    /* 下部ボタンのラベルは1行に収める (ふりがなONでもボタン内で折り返さない) */
+    #card-action-bar button { white-space: nowrap; }
+    #card-action-bar button span { white-space: nowrap; }
     @media (max-width: 640px) {
       #btn-open-showcase { flex-shrink: 0; }
       #btn-open-showcase span { white-space: nowrap; }
       /* 下部ボタンは2列に並べて、文字がボタンからはみ出さないようにする */
       #card-action-bar { display: grid; grid-template-columns: 1fr 1fr; }
-      #card-action-bar button { width: 100%; justify-content: center; }
+      #card-action-bar button { width: 100%; justify-content: center; padding: 8px 6px; font-size: 11px; }
     }
     @media (max-height: 500px) {
       /* 横向きでは下部ボタンを1列に畳んで、カードの表示領域を確保する */
@@ -508,7 +511,6 @@
             <span>🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>
           </button>
         </div>
-        <p id="tts-credit" class="hidden text-center text-[10px] text-slate-500 pt-1.5">音声：VOICEVOX:<ruby>春日部<rt>かすかべ</rt></ruby>つむぎ</p>
       </section>
     </main>
   </div>
@@ -910,6 +912,22 @@
         <p id="settings-sound-state" class="text-[11px] text-slate-400 mb-2">現在：音あり（全端末共通）</p>
         <button id="btn-sound-setting-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95">音をオフにする</button>
         <div class="border-t border-slate-700 my-4"></div>
+        <p class="text-xs font-bold text-emerald-300 mb-1.5">読み上げの音声（全端末共通）</p>
+        <p id="settings-tts-state" class="text-[11px] text-slate-400 mb-2">現在：高速API・春日部つむぎ</p>
+        <div class="flex gap-2 mb-2">
+          <button type="button" data-tts-provider="fast" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">高速API</button>
+          <button type="button" data-tts-provider="slow" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">低速API</button>
+          <button type="button" data-tts-provider="engine" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">エンジン</button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-tts-speaker="8" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">春日部つむぎ</button>
+          <button type="button" data-tts-speaker="3" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">ずんだもん</button>
+          <button type="button" data-tts-speaker="2" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">四国めたん</button>
+          <button type="button" data-tts-speaker="9" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">波音リツ</button>
+          <button type="button" data-tts-speaker="10" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">雨晴はう</button>
+        </div>
+        <p class="text-[10px] text-slate-500 mt-1.5">選んだ方式が使えないときは、自動で次の方式に切り替わります（高速API→低速API→エンジン）。低速APIはキー不要ですが、読み上げ開始まで少し時間がかかります。</p>
+        <div class="border-t border-slate-700 my-4"></div>
         <p class="text-xs font-bold text-amber-300 mb-1.5">通知</p>
         <p id="settings-notify-state" class="text-[11px] text-slate-400 mb-2">現在：未設定</p>
         <button id="btn-notify-permission" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95 disabled:opacity-40">通知の許可を求める</button>
@@ -942,6 +960,7 @@
         <button id="btn-purge-filebase" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-red-950 text-red-300 border border-red-500/40 transition active:scale-95">ストレージのデータを全て消す</button>
         <button id="btn-purge-filebase-confirm" type="button" class="hidden w-full py-2.5 rounded-xl font-bold text-sm bg-red-600 hover:bg-red-500 text-white shadow-md transition active:scale-95">本当に削除する（取り消せません）</button>
       </section>
+      <p id="console-tts-credit" class="text-center text-[10px] text-slate-500 mt-4">音声：VOICEVOX:春日部つむぎ</p>
     </div>
   </div>
 
@@ -2317,6 +2336,7 @@
           if (!data || !Number.isFinite(data.settingsUpdatedAt)) return;
           const next = {
             showcase: data.showcase, furigana: data.furigana, wakeLock: data.wakeLock, sound: data.sound,
+            ttsProvider: data.ttsProvider, ttsSpeaker: data.ttsSpeaker,
             updatedAt: data.settingsUpdatedAt,
           };
           if (!settingsCache || next.updatedAt >= (settingsCache.updatedAt || 0)) {
@@ -2894,7 +2914,10 @@
           imageDataUrl: generatedMeta.imageDataUrl || null,
           imagePrompt: generatedPrompt,
           sample: state.adminMode === true,
-          createdAt: Date.now()
+          createdAt: Date.now(),
+          // どの端末で作られたかの記録 (管理画面のカード一覧で確認するため)
+          createdByDeviceId: localStorage.getItem('booth-device-id') || '',
+          createdByDeviceName: localStorage.getItem('booth-device-name') || ''
         };
 
         // サーバー＆外部モニターへ保存・同期
@@ -3243,8 +3266,6 @@
           state.ttsAvailable = !!data.tts;
           const rb = document.getElementById('btn-read-card');
           if (rb) rb.classList.toggle('hidden', !data.tts);
-          const cr = document.getElementById('tts-credit');
-          if (cr) cr.classList.toggle('hidden', !data.tts);
         }
         if (data && typeof data.wakeLock === 'boolean') {
           localStorage.setItem('booth-wakelock', data.wakeLock ? '1' : '0');
@@ -4437,6 +4458,8 @@
             imageDataUrl: dataUrl,
             imagePrompt: job.imagePrompt || '',
             createdAt: Date.now(),
+            createdByDeviceId: localStorage.getItem('booth-device-id') || '',
+            createdByDeviceName: localStorage.getItem('booth-device-name') || '',
           };
           const regRes = await fetch('/api/cards', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ card }) });
           if (!regRes.ok) throw new Error(`登録に失敗 (HTTP ${regRes.status})`);
@@ -4550,7 +4573,7 @@
           try {
             const res = await fetch('/api/admin/status');
             const d = await res.json();
-            const payload = { imageOrder: d.imageOrder, imageEnabled: d.imageEnabled, raceStaggerMs: d.raceStaggerMs, furigana: d.furigana, wakeLock: d.wakeLock, sound: d.sound, rarityBoost: d.rarityBoost, showcase: d.showcase };
+            const payload = { imageOrder: d.imageOrder, imageEnabled: d.imageEnabled, raceStaggerMs: d.raceStaggerMs, furigana: d.furigana, wakeLock: d.wakeLock, sound: d.sound, rarityBoost: d.rarityBoost, ttsProvider: d.ttsProvider, ttsSpeaker: d.ttsSpeaker, showcase: d.showcase };
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
             const a = document.createElement('a');
             a.href = URL.createObjectURL(blob);
@@ -4657,7 +4680,9 @@
             img.style.aspectRatio = '750 / 1050';
             const meta = document.createElement('div');
             meta.className = 'min-w-0';
-            meta.innerHTML = `<div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-display font-black bg-slate-800 text-white border border-white/20">NO.${String(card.cardNumber || '001').padStart(3, '0')}</span>${card.sample ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-400 text-slate-950">サンプル</span>' : ''}<span class="text-[10px] font-black" style="color:${(RARITY_CONFIG[Math.min(5, Math.max(1, Number(card.rarity) || 3))] || {}).primary || '#fff'}">${'★'.repeat(Math.min(5, Math.max(1, Number(card.rarity) || 3)))}</span></div><div class="text-xs font-bold text-white truncate mt-1">${escapeHtml(card.name || '')}</div>`;
+            const creatorLabel = card.createdByDeviceName ? `作成：${escapeHtml(card.createdByDeviceName)}`
+              : card.createdByDeviceId ? '作成：名前なし端末' : '作成：不明';
+            meta.innerHTML = `<div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-display font-black bg-slate-800 text-white border border-white/20">NO.${String(card.cardNumber || '001').padStart(3, '0')}</span>${card.sample ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-400 text-slate-950">サンプル</span>' : ''}<span class="text-[10px] font-black" style="color:${(RARITY_CONFIG[Math.min(5, Math.max(1, Number(card.rarity) || 3))] || {}).primary || '#fff'}">${'★'.repeat(Math.min(5, Math.max(1, Number(card.rarity) || 3)))}</span></div><div class="text-xs font-bold text-white truncate mt-1">${escapeHtml(card.name || '')}</div><div class="text-[10px] truncate" style="color:#94a3b8;margin-top:2px">${creatorLabel}</div>`;
             const del = document.createElement('button');
             del.type = 'button';
             del.textContent = '🗑 このカードを削除';
@@ -5066,6 +5091,90 @@
       let migrateSig = '';
       let lastAdminData = null;
       let manualJobsSig = '';
+
+      // 読み上げ (TTS) 設定UI: 方式・声の選択、状態表示、管理画面最下部のクレジット
+      const TTS_SPEAKERS = [
+        { id: 8, name: '春日部つむぎ' },
+        { id: 3, name: 'ずんだもん' },
+        { id: 2, name: '四国めたん' },
+        { id: 9, name: '波音リツ' },
+        { id: 10, name: '雨晴はう' },
+      ];
+      const TTS_PROVIDER_LABELS = { fast: '高速API', slow: '低速API', engine: 'エンジン' };
+      let ttsUi = { provider: 'fast', speaker: 8, fastConfigured: true, engineConfigured: false };
+      function ttsSpeakerName(id) {
+        const s = TTS_SPEAKERS.find((x) => x.id === Number(id));
+        return s ? s.name : '';
+      }
+      function ttsErrorLabel(err) {
+        const s = String(err || '');
+        const jp = { notEnoughPoints: 'ポイント不足', invalidApiKey: 'キーが無効', failed: '合成に失敗' };
+        const prov = s.startsWith('fast:') ? '高速API ' : s.startsWith('slow:') ? '低速API ' : s.startsWith('engine:') ? 'エンジン ' : '';
+        const m = s.match(/invalidApiKey|notEnoughPoints|failed/);
+        if (m) return `${prov}${m[0]}（${jp[m[0]]}）`;
+        return s.replace(/^(fast|slow|engine): /, prov);
+      }
+      function renderTtsSettingsUI(d) {
+        if (d) {
+          if (['fast', 'slow', 'engine'].includes(d.ttsProvider)) ttsUi.provider = d.ttsProvider;
+          if (Number.isFinite(d.ttsSpeaker)) ttsUi.speaker = d.ttsSpeaker;
+          if (typeof d.ttsFastConfigured === 'boolean') ttsUi.fastConfigured = d.ttsFastConfigured;
+          if (typeof d.ttsEngineConfigured === 'boolean') ttsUi.engineConfigured = d.ttsEngineConfigured;
+        }
+        const btnClass = (active) => active
+          ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-md transition active:scale-95'
+          : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95';
+        document.querySelectorAll('[data-tts-provider]').forEach((b) => {
+          const p = b.getAttribute('data-tts-provider');
+          const unavailable = (p === 'fast' && !ttsUi.fastConfigured) || (p === 'engine' && !ttsUi.engineConfigured);
+          b.disabled = unavailable;
+          b.className = `flex-1 py-2 rounded-xl font-bold text-xs ${btnClass(p === ttsUi.provider)}${unavailable ? ' opacity-40' : ''}`;
+          b.title = unavailable ? (p === 'fast' ? 'VOICEVOX_API_KEY が未設定です' : 'VOICEVOX_ENGINE_URL が未設定です') : '';
+        });
+        document.querySelectorAll('[data-tts-speaker]').forEach((b) => {
+          const active = Number(b.getAttribute('data-tts-speaker')) === ttsUi.speaker;
+          b.className = `flex-1 px-2 py-2 rounded-xl font-bold text-xs ${btnClass(active)}`;
+        });
+        const stateEl = document.getElementById('settings-tts-state');
+        const stateText = `現在：${TTS_PROVIDER_LABELS[ttsUi.provider] || ttsUi.provider}・${ttsSpeakerName(ttsUi.speaker) || `話者${ttsUi.speaker}`}（全端末共通）`;
+        if (stateEl && stateEl.dataset.plain !== stateText) { stateEl.dataset.plain = stateText; stateEl.textContent = stateText; }
+        const creditEl = document.getElementById('console-tts-credit');
+        const creditName = ttsSpeakerName(ttsUi.speaker);
+        const creditText = creditName ? `音声：VOICEVOX:${creditName}` : '音声：VOICEVOX';
+        if (creditEl && creditEl.dataset.plain !== creditText) { creditEl.dataset.plain = creditText; creditEl.textContent = creditText; }
+      }
+      document.querySelectorAll('[data-tts-provider]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const p = b.getAttribute('data-tts-provider');
+          if (b.disabled || p === ttsUi.provider) return;
+          ttsUi.provider = p;
+          renderTtsSettingsUI();
+          playSound('pop');
+          try {
+            const res = await fetch('/api/admin/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ttsProvider: p }) });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            showToast(`読み上げを${TTS_PROVIDER_LABELS[p]}に切り替えました（全端末共通）`, 'success');
+          } catch (err) { showToast(`サーバーへの保存に失敗しました: ${err.message}`, 'error'); }
+          refreshAdminStatus();
+        });
+      });
+      document.querySelectorAll('[data-tts-speaker]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const id = Number(b.getAttribute('data-tts-speaker'));
+          if (!Number.isFinite(id) || id === ttsUi.speaker) return;
+          ttsUi.speaker = id;
+          renderTtsSettingsUI();
+          playSound('pop');
+          try {
+            const res = await fetch('/api/admin/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ttsSpeaker: id }) });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            showToast(`読み上げの声を${ttsSpeakerName(id)}に切り替えました（全端末共通）`, 'success');
+          } catch (err) { showToast(`サーバーへの保存に失敗しました: ${err.message}`, 'error'); }
+          refreshAdminStatus();
+        });
+      });
+      renderTtsSettingsUI();
+
       function renderMigrate(d) {
         const box = document.getElementById('console-migrate');
         if (!box) return;
@@ -5106,7 +5215,7 @@
           const d = await res.json();
           if (d && d.imageOrder) {
             const full = { updatedAt: d.settingsUpdatedAt };
-            for (const k of ['imageOrder', 'imageEnabled', 'raceStaggerMs', 'showcase', 'furigana', 'wakeLock', 'sound']) {
+            for (const k of ['imageOrder', 'imageEnabled', 'raceStaggerMs', 'showcase', 'furigana', 'wakeLock', 'sound', 'ttsProvider', 'ttsSpeaker']) {
               if (d[k] !== undefined) full[k] = d[k];
             }
             HubSync.cacheFullSettings(full);
@@ -5126,6 +5235,7 @@
               ? adminRow('このサーバーのハブ', true, `中継中のカード ${d.cardCount}枚（端末同士の受け渡し用）`)
               : adminRow('保存できているカード', d.cardsWithFilebaseUrl > 0, `全${d.cardCount}枚中 ${d.cardsWithFilebaseUrl}枚にFilebaseのURLあり`),
             adminRow('画像プロバイダー', null, d.imageProvider),
+            ...(d.ttsLastError ? [adminRow('音声エラー', false, ttsErrorLabel(d.ttsLastError))] : []),
             adminRow('現在のお知らせ', Boolean(d.announce && d.announce.text), d.announce && d.announce.text ? `「${d.announce.text}」（${Math.max(0, Math.round((Date.now() - d.announce.at) / 60000))}分前に送信）` : 'まだ送られていません'),
           ].join('');
           const syncBox = document.getElementById('console-sync');
@@ -5157,6 +5267,7 @@
           }
           lastAdminData = d;
           renderMigrate(d);
+          renderTtsSettingsUI(d);
           const visitorEl = document.getElementById('visitor-count');
           if (visitorEl && Number.isFinite(d.visitorCount)) visitorEl.textContent = d.visitorCount;
           document.querySelectorAll('[data-rarity-boost]').forEach((b) => {
