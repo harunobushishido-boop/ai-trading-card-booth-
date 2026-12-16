@@ -1846,9 +1846,9 @@ async function peerSyncOnce() {
 /* ------------------------- 生成中ジョブ (フェーズの見える化) ------------------------- */
 
 const generationJobs = new Map();
-function jobStart(id, kind, phase = 'text') {
+function jobStart(id, kind, phase = 'text', extra = {}) {
   if (!id) return;
-  generationJobs.set(id, { id, kind, phase, providerKey: '', providerName: '', textProvider: '', name: '', errorCode: '', startedAt: Date.now(), updatedAt: Date.now(), finishedAt: 0 });
+  generationJobs.set(id, { id, kind, phase, providerKey: '', providerName: '', textProvider: '', name: '', errorCode: '', deviceName: '', startedAt: Date.now(), updatedAt: Date.now(), finishedAt: 0, ...extra });
 }
 function jobUpdate(id, patch) {
   const job = id ? generationJobs.get(id) : null;
@@ -2123,7 +2123,7 @@ app.post('/api/generate-card', async (req, res) => {
   const styleAndBg = String((req.body && req.body.styleAndBg) || '').slice(0, 200);
   if (!role) return res.status(400).json({ error: 'role is required' });
   const jobId = String((req.body && req.body.jobId) || '').slice(0, 64);
-  jobStart(jobId, 'card');
+  jobStart(jobId, 'card', 'text', { deviceName: String((req.body && req.body.deviceName) || '').slice(0, 40) });
 
   const rarity = evaluateRarity(role, features, styleAndBg);
   jobUpdate(jobId, { answers: { role, features, styleAndBg }, rarity });
@@ -2245,7 +2245,7 @@ app.post('/api/regenerate-image', async (req, res) => {
   }
   const instruction = String((req.body && req.body.instruction) || '').trim().slice(0, 200);
   const jobId = String((req.body && req.body.jobId) || '').slice(0, 64);
-  jobStart(jobId, 'regen', instruction ? 'text' : 'image');
+  jobStart(jobId, 'regen', instruction ? 'text' : 'image', { deviceName: String((req.body && req.body.deviceName) || '').slice(0, 40), name: String((req.body && req.body.cardName) || '').slice(0, 60) });
   let finalPrompt = prompt;
   let revisePath = '';
   if (instruction) {

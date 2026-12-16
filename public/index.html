@@ -740,10 +740,13 @@
       <div class="flex gap-1.5 mb-4 flex-wrap sticky top-0 bg-slate-950 py-2 z-10" id="console-tabs">
         <button type="button" data-ctab="status" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">📡 状態</button>
         <button type="button" data-ctab="ops" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">📣 運営</button>
+        <button type="button" data-ctab="manual" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🖐 手動完成</button>
+        <button type="button" data-ctab="devices" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🖥 端末</button>
         <button type="button" data-ctab="cards" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🃏 カード</button>
         <button type="button" data-ctab="api" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🎨 画像API</button>
         <button type="button" data-ctab="showcase" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🍣 展示</button>
         <button type="button" data-ctab="mc" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🎤 MCルミナ</button>
+        <button type="button" data-ctab="stats" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">📊 統計</button>
         <button type="button" data-ctab="device" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">💻 この端末</button>
         <button type="button" data-ctab="danger" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">⚠️ 削除</button>
       </div>
@@ -762,17 +765,6 @@
         <pre id="settings-test-result" class="hidden mt-2 p-3 rounded-xl bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 whitespace-pre-wrap" style="max-height:10rem; overflow-y:auto;"></pre>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">最近の動作ログ</h4>
         <div id="console-log" class="space-y-1 text-[11px] text-slate-400" style="max-height:9rem; overflow-y:auto; overflow-wrap:anywhere;"></div>
-        <div id="console-generating" class="hidden mt-4">
-          <h4 class="mb-1.5 text-xs font-bold text-slate-300">🎨 生成中のカード</h4>
-          <div id="console-generating-list" class="space-y-1.5 text-xs text-slate-200"></div>
-        </div>
-        <div id="console-manual" class="hidden mt-4">
-          <h4 class="mb-1.5 text-xs font-bold text-slate-300">🖐 手動で完成させる（生成に失敗したリクエスト）</h4>
-          <p class="text-[10px] text-slate-500 mb-1.5">プロンプトをコピーして Gemini などで画像を作り、できた画像をアップロードするとカードが完成して展示に出ます。</p>
-          <div id="console-manual-list" class="space-y-2 text-xs text-slate-200"></div>
-        </div>
-        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">📊 カード生成数</h4>
-        <div id="console-stats" class="text-xs text-slate-200">読み込み中…</div>
       </section>
 
       <!-- 運営 -->
@@ -806,8 +798,6 @@
           <button type="button" data-rarity-boost="40" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">大ブースト</button>
         </div>
         <p class="text-[10px] text-slate-500 mt-1.5">レアなカードの出やすさです。このサーバーで作るカード全部に効きます。終盤の盛り上げにどうぞ。</p>
-        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💻 接続中の端末（メモリ・CPU状況）</h4>
-        <div id="console-devices" class="space-y-2 text-xs text-slate-200">読み込み中…</div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">⚡ クイック操作</h4>
         <div class="flex gap-2 flex-wrap">
           <button id="btn-e2e-test" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95" style="min-width:10rem">🧪 テストカードを作ってみる</button>
@@ -821,6 +811,30 @@
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">🔀 サブサーバーへ移行（緊急時）</h4>
         <div id="console-migrate" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
         <p class="text-[10px] text-slate-500 mt-1.5">このサーバーにつながっている全端末（この管理画面も含む）を、選んだサーバーへ移動させます。カードと設定は端末が持っているので、移行先でもそのまま続けられます。移行先の管理画面では、もう一度パスワードが必要です。</p>
+      </section>
+
+      <!-- 手動完成 -->
+      <section data-cpanel="manual" class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+        <h3 class="font-display font-black text-sm text-amber-200 tracking-wider mb-1">🖐 手動で完成させる</h3>
+        <p class="text-[11px] text-slate-400 mb-2">生成に失敗したリクエストがここに集まります。プロンプトをコピーして Gemini などで画像を作り、できた画像をアップロードするとカードが完成して展示に出ます。</p>
+        <div id="console-manual" class="hidden mt-2">
+          <div id="console-manual-list" class="space-y-2 text-xs text-slate-200"></div>
+        </div>
+        <p id="console-manual-empty" class="text-xs text-slate-500">今は手動で完成させるものはありません。生成に失敗するとここに出ます。</p>
+      </section>
+
+      <!-- 端末 -->
+      <section data-cpanel="devices" class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+        <h3 class="font-display font-black text-sm text-cyan-200 tracking-wider mb-1">🖥 端末のようす</h3>
+        <div id="console-generating" class="mt-2">
+          <h4 class="mb-1.5 text-xs font-bold text-slate-300">🎨 生成中のカード</h4>
+          <div id="console-generating-list" class="space-y-1.5 text-xs text-slate-200"></div>
+        </div>
+        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">🃏 端末ごとの生成枚数</h4>
+        <div id="console-device-counts" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
+        <p class="text-[10px] text-slate-500 mt-1.5">今あるカードを、作った端末ごとに数えています（サンプルは除く）。端末名は各端末の「この端末」タブで付けられます。</p>
+        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💻 接続中の端末（メモリ・CPU状況）</h4>
+        <div id="console-devices" class="space-y-2 text-xs text-slate-200">読み込み中…</div>
       </section>
 
       <!-- カード管理 -->
@@ -950,6 +964,13 @@
           <button type="button" data-tts-speaker="10" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">雨晴はう</button>
         </div>
         <p class="text-[10px] text-slate-500 mt-1.5">選んだ方式が使えないときは、自動で次の方式に切り替わります（高速API→低速API→エンジン）。低速APIはキー不要ですが、読み上げ開始まで少し時間がかかります。</p>
+      </section>
+
+      <!-- 統計 -->
+      <section data-cpanel="stats" class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+        <h3 class="font-display font-black text-sm text-emerald-200 tracking-wider mb-1">📊 統計</h3>
+        <h4 class="mt-2 mb-1.5 text-xs font-bold text-slate-300">📊 カード生成数</h4>
+        <div id="console-stats" class="text-xs text-slate-200">読み込み中…</div>
       </section>
 
       <!-- この端末の設定 -->
@@ -3274,7 +3295,7 @@
           const res = await fetch('/api/generate-card', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ role, features, styleAndBg, jobId })
+            body: JSON.stringify({ role, features, styleAndBg, jobId, deviceName: localStorage.getItem('booth-device-name') || '' })
           });
           const data = await res.json().catch(() => null);
           if (!res.ok || !data || data.ok === false) {
@@ -4500,7 +4521,7 @@
             try {
               const prompt = card.imagePrompt
                 || `Trading card character illustration, no text, no letters, no numbers, no frame, no border, pure illustration only. Character: ${card.role || card.name}. Features: ${card.features || ''}. Style and background: ${card.styleAndBg || ''}. Vibrant, cheerful, family-friendly, full body, centered, 4:3 composition.`;
-              const payload = { prompt, jobId: `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+              const payload = { prompt, jobId: `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, deviceName: localStorage.getItem('booth-device-name') || '', cardName: card.name || '' };
               if (instruction) payload.instruction = instruction;
               const res = await fetch('/api/regenerate-image', {
                 method: 'POST',
@@ -4726,6 +4747,7 @@
             const frame = document.getElementById('showcase-preview');
             if (frame && !frame.getAttribute('src')) frame.setAttribute('src', frame.dataset.src);
           }
+          if (name === 'devices' || name === 'cards') loadConsoleCards().catch(() => {});
         }
         document.querySelectorAll('.console-tab').forEach((b) => b.addEventListener('click', () => { playSound('pop'); switchConsoleTab(b.dataset.ctab); }));
         switchConsoleTab('status');
@@ -5231,7 +5253,22 @@
           }
           renderConsoleCards();
         }
+        function renderDeviceCounts() {
+          const el = document.getElementById('console-device-counts');
+          if (!el) return;
+          const counts = new Map();
+          for (const c of consoleCards) {
+            if (c.sample) continue;
+            const key = c.createdByDeviceName || (c.createdByDeviceId ? '名前なし端末' : '不明');
+            counts.set(key, (counts.get(key) || 0) + 1);
+          }
+          const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+          el.innerHTML = rows.length
+            ? rows.map(([name, n]) => `<div class="flex items-center justify-between gap-2 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2"><span class="font-bold text-slate-100">💻 ${escapeHtml(name)}</span><span class="text-amber-300 font-black">${n}枚</span></div>`).join('')
+            : '<p class="text-slate-500">まだカードがありません。</p>';
+        }
         function renderConsoleCards() {
+          renderDeviceCounts();
           const grid = document.getElementById('console-card-grid');
           const emptyEl = document.getElementById('console-card-empty');
           const countsEl = document.getElementById('console-card-counts');
@@ -5955,7 +5992,7 @@
           const genList = document.getElementById('console-generating-list');
           if (genWrap && genList) {
             const jobs = d.generating || [];
-            genWrap.classList.toggle('hidden', jobs.length === 0);
+            genWrap.classList.remove('hidden'); if (jobs.length === 0) genList.innerHTML = '<p class="text-slate-500">今は生成中のカードはありません。</p>';
             const phaseLabel = (job) => {
               if (job.phase === 'text') return `📝 文章を作成中（${escapeHtml(job.textProvider || 'Gemini')}）`;
               if (job.phase === 'image') return `🖼️ 画像を生成中${job.providerName ? `（${escapeHtml(job.providerName)}）` : ''}`;
@@ -5964,7 +6001,11 @@
               return escapeHtml(job.phase || '');
             };
             const kindLabel = { card: 'カード生成', regen: '画像の再生成' };
-            genList.innerHTML = jobs.map((job) => `<div class="flex items-center justify-between gap-2 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2"><span class="font-bold text-slate-100">${kindLabel[job.kind] || '生成'}${job.name ? `：${escapeHtml(job.name)}` : ''}</span><span class="text-cyan-300 font-bold">${phaseLabel(job)}</span><span class="text-slate-400">${job.elapsedSec}秒</span></div>`).join('');
+            genList.innerHTML = jobs.map((job) => {
+              const what = job.name || (job.answers && job.answers.role) || '';
+              const dev = job.deviceName ? `💻${escapeHtml(job.deviceName)}` : '💻名前なし端末';
+              return `<div class="flex items-center justify-between gap-2 flex-wrap bg-slate-950 border border-slate-700 rounded-xl px-3 py-2"><span class="font-bold text-slate-100">${dev}：${kindLabel[job.kind] || '生成'}${what ? `「${escapeHtml(what)}」` : ''}</span><span class="text-cyan-300 font-bold">${phaseLabel(job)}</span><span class="text-slate-400">${job.elapsedSec}秒</span></div>`;
+            }).join('');
           }
           const manualWrap = document.getElementById('console-manual');
           const manualList = document.getElementById('console-manual-list');
@@ -5973,6 +6014,8 @@
             manualJobsCache.clear();
             for (const j of mjobs) manualJobsCache.set(j.id, j);
             manualWrap.classList.toggle('hidden', mjobs.length === 0);
+            const manualEmpty = document.getElementById('console-manual-empty');
+            if (manualEmpty) manualEmpty.classList.toggle('hidden', mjobs.length > 0);
             const sig = mjobs.map((j) => j.id).join(',');
             if (sig !== manualJobsSig) {
               manualJobsSig = sig;
