@@ -137,6 +137,9 @@ const runtimeSettings = {
   // 初期値は環境変数 TTS_PROVIDER / VOICEVOX_SPEAKER を引き継ぎ、管理画面で変えたらそちらが優先
   ttsProvider: String(process.env.TTS_PROVIDER || '').toLowerCase() === 'engine' ? 'engine' : 'fast',
   ttsSpeaker: (process.env.VOICEVOX_SPEAKER && Number.isFinite(Number(process.env.VOICEVOX_SPEAKER))) ? Number(process.env.VOICEVOX_SPEAKER) : 8,
+  // MCルミナの顔 (2026-12-16)。プリセットID (default/excited/cool/pink) か、管理画面から
+  // アップロードされた画像の data URL。全端末共通で、status には種類だけを載せる
+  mcAvatar: 'default',
   // 展示 (回転寿司) の設定。総管理画面から変更し、全端末が /api/status 経由で受け取る
   showcase: { rows: 2, max: 60, speed: 20, cutin: true, paused: false, theme: 'neon' },
 };
@@ -174,6 +177,20 @@ const CLIENT_VERSION = (() => {
     return 'unknown';
   }
 })();
+const MC_AVATAR_PRESETS = ['default', 'excited', 'cool', 'pink'];
+function sanitizeMcAvatar(v) {
+  if (typeof v !== 'string') return null;
+  if (MC_AVATAR_PRESETS.includes(v)) return v;
+  if (v.length <= 200000 && /^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(v)) return v;
+  return null;
+}
+// status に載せるのは種類と版数だけ (カスタム画像の本体は /api/mc-avatar で別配信し、帯域を節約)
+function mcAvatarInfo() {
+  const v = runtimeSettings.mcAvatar || 'default';
+  let h = 0;
+  for (let i = 0; i < v.length; i++) h = ((h * 31) + v.charCodeAt(i)) >>> 0;
+  return { mcAvatar: v.startsWith('data:') ? 'custom' : v, mcAvatarRev: h.toString(36) };
+}
 function applySettingsPayload(saved) {
   if (!saved || typeof saved !== 'object') return;
   if (Array.isArray(saved.imageOrder)) {
@@ -195,6 +212,8 @@ function applySettingsPayload(saved) {
   if (Number.isFinite(saved.rarityBoost)) runtimeSettings.rarityBoost = Math.min(60, Math.max(0, Math.round(saved.rarityBoost)));
   if (['fast', 'slow', 'engine'].includes(saved.ttsProvider)) runtimeSettings.ttsProvider = saved.ttsProvider;
   if (Number.isFinite(saved.ttsSpeaker)) runtimeSettings.ttsSpeaker = Math.min(999, Math.max(0, Math.round(saved.ttsSpeaker)));
+  const savedMcAvatar = sanitizeMcAvatar(saved.mcAvatar);
+  if (savedMcAvatar) runtimeSettings.mcAvatar = savedMcAvatar;
   if (saved.showcase) {
     runtimeSettings.showcase = sanitizeShowcase(saved.showcase, runtimeSettings.showcase);
   }
@@ -455,6 +474,21 @@ app.get('/icons/icon-192.png', (req, res) => {
 });
 app.get('/icons/icon-512.png', (req, res) => {
   res.type('png').set('Cache-Control', 'public, max-age=86400').send(Buffer.from(PWA_ICONS.icon512, 'base64'));
+});
+
+// MCルミナの顔プリセット (mc-avatars.js にBase64で埋め込んだWebPを返す)
+const MC_AVATARS = require('./mc-avatars');
+app.get('/mc-avatar/:id.webp', (req, res) => {
+  const b64 = MC_AVATARS[req.params.id];
+  if (!b64) return res.status(404).end();
+  res.type('webp').set('Cache-Control', 'public, max-age=86400').send(Buffer.from(b64, 'base64'));
+});
+// 管理画面からアップロードされたカスタムの顔 (設定に保存された data URL を画像として返す)
+app.get('/api/mc-avatar', (req, res) => {
+  const v = runtimeSettings.mcAvatar || '';
+  const m = /^data:image\/(webp|jpeg|png);base64,([A-Za-z0-9+/=]+)$/.exec(v);
+  if (!m) return res.status(404).end();
+  res.type(m[1]).set('Cache-Control', 'public, max-age=86400').send(Buffer.from(m[2], 'base64'));
 });
 
 /* ---------------------------------- サンプル ---------------------------------- */
@@ -2068,6 +2102,7 @@ app.get('/api/status', (req, res) => {
     sound: runtimeSettings.sound,
     ttsProvider: runtimeSettings.ttsProvider,
     ttsSpeaker: runtimeSettings.ttsSpeaker,
+    ...mcAvatarInfo(),
     clientVersion: CLIENT_VERSION,
     forceReloadAt,
     announce,
@@ -2748,6 +2783,22 @@ app.post('/api/admin/device-command', (req, res) => {
   res.json({ ok: true });
 });
 
+// 接続中の全端末へ一斉に指示する (モード切替・開き直し)。管理画面の端末は対象外
+app.post('/api/admin/device-command-all', (req, res) => {
+  const b = req.body || {};
+  if (!['reload', 'mode'].includes(b.type)) return res.status(400).json({ ok: false, error: 'bad command' });
+  const cmd = { type: b.type, at: Date.now() };
+  if (b.type === 'mode') {
+    if (!['booth', 'showcase'].includes(b.mode)) return res.status(400).json({ ok: false, error: 'bad mode' });
+    cmd.mode = b.mode;
+  }
+  // 管理画面を開いている端末は対象外 (スタッフが管理画面から追い出されないように)
+  const devices = listDevices().filter((d) => d.mode !== 'admin');
+  for (const d of devices) deviceCommands.set(d.deviceId, cmd);
+  logAdmin('admin', `device-command-all ${cmd.type}${cmd.mode ? `:${cmd.mode}` : ''} (${devices.length}台)`);
+  res.json({ ok: true, devices: devices.length });
+});
+
 // 緊急時: 接続中の全端末を別のサーバー (サブサーバー) へ一斉に移行させる。
 // 移行先は許可リスト (既知のブースURL + BOOTH_PEER_URLS) にある URL だけを許可する (任意のURLへの誘導を防ぐ)。
 app.post('/api/admin/migrate', (req, res) => {
@@ -2851,6 +2902,7 @@ app.get('/api/admin/status', (req, res) => {
     rarityBoost: runtimeSettings.rarityBoost,
     ttsProvider: runtimeSettings.ttsProvider,
     ttsSpeaker: runtimeSettings.ttsSpeaker,
+    ...mcAvatarInfo(),
     ttsFastConfigured: VOICEVOX_API_KEYS.length > 0,
     ttsEngineConfigured: Boolean(VOICEVOX_ENGINE_URL),
     ttsLastError,
@@ -2918,6 +2970,7 @@ app.post('/api/admin/settings', (req, res) => {
     rarityBoost: runtimeSettings.rarityBoost,
     ttsProvider: runtimeSettings.ttsProvider,
     ttsSpeaker: runtimeSettings.ttsSpeaker,
+    mcAvatar: runtimeSettings.mcAvatar,
     showcase: { ...runtimeSettings.showcase },
   };
   if (body.showcase) {
@@ -2945,6 +2998,12 @@ app.post('/api/admin/settings', (req, res) => {
   if (Number.isFinite(body.rarityBoost)) next.rarityBoost = Math.min(60, Math.max(0, Math.round(body.rarityBoost)));
   if (['fast', 'slow', 'engine'].includes(body.ttsProvider)) next.ttsProvider = body.ttsProvider;
   if (Number.isFinite(body.ttsSpeaker)) next.ttsSpeaker = Math.min(999, Math.max(0, Math.round(body.ttsSpeaker)));
+  if (body.mcAvatar !== undefined && body.mcAvatar !== 'custom') {
+    // 'custom' は書き出しファイルに入る種類名で、画像本体ではないので無視する (現在の顔を維持)
+    const av = sanitizeMcAvatar(body.mcAvatar);
+    if (!av) return res.status(400).json({ ok: false, error: 'MCルミナの顔の形式が正しくありません' });
+    next.mcAvatar = av;
+  }
   runtimeSettings.imageOrder = next.imageOrder;
   runtimeSettings.imageEnabled = next.imageEnabled;
   runtimeSettings.raceStaggerMs = next.raceStaggerMs;
@@ -2954,10 +3013,11 @@ app.post('/api/admin/settings', (req, res) => {
   runtimeSettings.rarityBoost = next.rarityBoost;
   runtimeSettings.ttsProvider = next.ttsProvider;
   runtimeSettings.ttsSpeaker = next.ttsSpeaker;
+  runtimeSettings.mcAvatar = next.mcAvatar;
   runtimeSettings.showcase = next.showcase;
   saveRuntimeSettings();
-  logAdmin('admin-settings', JSON.stringify(runtimeSettings).slice(0, 240));
-  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, furigana: runtimeSettings.furigana, wakeLock: runtimeSettings.wakeLock, sound: runtimeSettings.sound, rarityBoost: runtimeSettings.rarityBoost, ttsProvider: runtimeSettings.ttsProvider, ttsSpeaker: runtimeSettings.ttsSpeaker, showcase: runtimeSettings.showcase });
+  logAdmin('admin-settings', JSON.stringify({ ...runtimeSettings, mcAvatar: mcAvatarInfo().mcAvatar }).slice(0, 240));
+  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, furigana: runtimeSettings.furigana, wakeLock: runtimeSettings.wakeLock, sound: runtimeSettings.sound, rarityBoost: runtimeSettings.rarityBoost, ttsProvider: runtimeSettings.ttsProvider, ttsSpeaker: runtimeSettings.ttsSpeaker, ...mcAvatarInfo(), showcase: runtimeSettings.showcase });
 });
 
 app.post('/api/admin/test', async (req, res) => {
