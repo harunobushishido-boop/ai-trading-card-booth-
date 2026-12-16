@@ -4846,13 +4846,13 @@
           const manualCount = ((d && d.manualJobs) || []).length;
           const parts = [];
           for (const c of calls) {
-            parts.push(`<div class="flex items-center justify-between gap-2 rounded-2xl border-2 border-amber-400 bg-amber-950/80 px-4 py-3"><span class="font-black text-amber-100 text-sm">🙋 ${escapeHtml(c.deviceName || '名前なし端末')} がスタッフを呼んでいます</span><button type="button" data-staff-clear="${c.id}" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black transition active:scale-95">対応済み</button></div>`);
+            parts.push(`<div class="flex items-center justify-between gap-2 rounded-2xl px-4 py-3" style="border:2px solid #fbbf24;background:rgba(69,26,3,0.92)"><span class="font-black text-sm" style="color:#fef3c7">🙋 ${escapeHtml(c.deviceName || '名前なし端末')} がスタッフを呼んでいます</span><button type="button" data-staff-clear="${c.id}" class="px-3 py-1.5 rounded-lg text-xs font-black transition active:scale-95" style="background:#f59e0b;color:#020617">対応済み</button></div>`);
           }
           if (manualCount > 0) {
-            parts.push(`<div class="flex items-center justify-between gap-2 rounded-2xl border-2 border-rose-500 bg-rose-950/80 px-4 py-3"><span class="font-black text-rose-100 text-sm">⚠️ 生成に失敗したカードが ${manualCount} 件あります</span><button type="button" data-alert-goto="manual" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black transition active:scale-95">手動完成タブへ</button></div>`);
+            parts.push(`<div class="flex items-center justify-between gap-2 rounded-2xl px-4 py-3" style="border:2px solid #f43f5e;background:rgba(76,5,25,0.92)"><span class="font-black text-sm" style="color:#ffe4e6">⚠️ 生成に失敗したカードが ${manualCount} 件あります</span><button type="button" data-alert-goto="manual" class="px-3 py-1.5 rounded-lg text-white text-xs font-black transition active:scale-95" style="background:#e11d48">手動完成タブへ</button></div>`);
           }
           if (activeGen >= 3) {
-            parts.push(`<div class="rounded-2xl border-2 border-orange-400 bg-orange-950/80 px-4 py-3"><span class="font-black text-orange-100 text-sm">🔥 混雑中：今 ${activeGen} 人が同時に生成しています</span></div>`);
+            parts.push(`<div class="rounded-2xl px-4 py-3" style="border:2px solid #fb923c;background:rgba(67,20,7,0.92)"><span class="font-black text-sm" style="color:#ffedd5">🔥 混雑中：今 ${activeGen} 人が同時に生成しています</span></div>`);
           }
           box.innerHTML = parts.join('');
           box.querySelectorAll('[data-staff-clear]').forEach((b) => b.addEventListener('click', async () => {
