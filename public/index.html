@@ -2675,6 +2675,132 @@
         });
       }
 
+      // ===== MCルミナのセリフ集 (定型文にならないよう、毎回ランダム+キーワード反応) =====
+      const mcPickLast = {};
+      function mcPick(key, arr) {
+        if (arr.length === 1) return arr[0];
+        let i;
+        do { i = Math.floor(Math.random() * arr.length); } while (i === mcPickLast[key]);
+        mcPickLast[key] = i;
+        return arr[i];
+      }
+      // 回答の言葉に反応する一言 ({a} が回答文に置き換わる)。上から順に判定
+      const MC_KEYWORD_REACTIONS = [
+        [/猫|ねこ|ネコ|にゃ/, ['にゃんとも！「{a}」、かわいさと強さの二刀流だね🐾', '「{a}」！肉球パンチが飛び出しそう🐾']],
+        [/犬|いぬ|イヌ|わん/, ['ワンだふる！「{a}」、忠誠心MAXだね🐶', '「{a}」！しっぽを振って駆け寄ってきそう🐶']],
+        [/ドラゴン|龍|りゅう/, ['ドラゴン！会場の温度が上がってきた🔥', '「{a}」！翼を広げる姿が目に浮かぶ🐉']],
+        [/魔法|まほう|魔女|ウィザード/, ['魔法の気配がする…！杖を振る音が聞こえるよ🪄', '「{a}」！キラキラの魔法陣が見えてきた✨']],
+        [/侍|サムライ|忍者|にんじゃ/, ['和の心だね！刀のきらめきが見える⚔️', '「{a}」！一閃の速さ、かっこいい！']],
+        [/ロボ|サイボーグ|メカ|アンドロイド/, ['メカメカしい！ギアが回る音がする⚙️', '「{a}」！未来の技術が詰まってそう🤖']],
+        [/王|姫|王子|女王|皇帝|おうさま/, ['王族のオーラ…！思わずひざまずいちゃう👑', '「{a}」！威厳たっぷりだね👑']],
+        [/天使|てんし/, ['天使の羽音が聞こえる…まぶしい！👼', '「{a}」！神々しい光に包まれてる✨']],
+        [/悪魔|魔王|闇|やみ/, ['闇のオーラ、ゾクゾクする…！😈', '「{a}」！ダークな魅力がすごい🌑']],
+        [/宇宙|銀河|惑星|うちゅう/, ['宇宙規模のスケールだね！星が瞬いてる🌌', '「{a}」！銀河の果てまで届きそう🚀']],
+        [/海|魚|サメ|イルカ|人魚|うみ/, ['海の香りがしてきた！波の音が聞こえる🌊', '「{a}」！青い世界が広がってる🐬']],
+        [/鳥|翼|羽|つばさ|はね/, ['空を飛ぶ姿が目に浮かぶ！🪽', '「{a}」！風を切って飛んでいきそう']],
+        [/恐竜|きょうりゅう/, ['大地が揺れてる…！迫力満点だね🦖', '「{a}」！太古のパワーを感じる！']],
+        [/うさぎ|兎|ウサギ/, ['ぴょんぴょん跳ねる姿がかわいい🐰', '「{a}」！耳がぴょこぴょこ動いてそう']],
+        [/パンダ/, ['癒やしオーラ全開だね🐼', '「{a}」！もふもふ感が伝わってくる']],
+        [/騎士|勇者|ゆうしゃ/, ['正義の味方、登場！剣が光ってる⚔️', '「{a}」！みんなを守ってくれそう🛡️']],
+        [/海賊|かいぞく/, ['宝の地図を持ってそう！冒険の始まりだ🏴‍☠️', '「{a}」！大海原が待ってるね⚓']],
+        [/妖精|ようせい/, ['妖精の粉がキラキラ舞ってる🧚', '「{a}」！夢みたいに幻想的だね✨']],
+        [/幽霊|おばけ|ゾンビ|ゆうれい/, ['ひんやりした気配…ドキドキする👻', '「{a}」！ちょっと怖くて目が離せない']],
+        [/炎|火|ほのお|ひの/, ['燃えてるね！熱気が伝わってくる🔥', '「{a}」！炎のゆらめきが美しい']],
+        [/氷|雪|こおり|ゆき/, ['キーンと冷たい空気…美しい❄️', '「{a}」！雪の結晶みたいに輝いてる']],
+        [/雷|電気|かみなり|でんき/, ['ビリビリ来てる！⚡', '「{a}」！稲妻みたいなスピード感だね']],
+        [/花|桜|はな|さくら/, ['花びらが舞ってるみたい🌸', '「{a}」！春の香りがしてきた🌷']],
+        [/黄金|金色|おうごん|きんいろ/, ['まばゆい！金色に輝いてる✨', '「{a}」！豪華絢爛だね👑']],
+        [/剣|刀|槍|斧|弓|つるぎ|かたな/, ['武器のきらめき、かっこいい！', '「{a}」！一振りで決めそうだね⚔️']],
+        [/優しい|やさしい/, ['優しさがにじみ出てるね💗', '「{a}」！ほっとする雰囲気だね']],
+        [/強い|最強|つよい|さいきょう/, ['強さのオーラがすごい…！', '「{a}」！誰にも負けなさそう💪']],
+        [/かわいい|可愛い/, ['かわいさ爆発の予感💖', '「{a}」！みんなメロメロになっちゃう']],
+        [/かっこいい/, ['かっこよさ全開だね😎', '「{a}」！決めポーズが似合いそう']],
+        [/笑顔|笑う|えがお/, ['笑顔がまぶしい！', '「{a}」！見てるだけで元気になるね☀️']],
+        [/速い|スピード|はやい/, ['風みたいに速そう！', '「{a}」！目にも止まらぬ速さだね💨']],
+        [/大きい|巨大|おおきい|きょだい/, ['スケールがでかい！', '「{a}」！圧倒的な存在感だね']],
+        [/小さい|ミニ|ちいさい/, ['小さくても存在感バツグン！', '「{a}」！ちょこんとしてかわいい']],
+        [/夜|月|よる|つき/, ['月明かりが似合いそう🌙', '「{a}」！夜空に輝く姿が見える⭐']],
+        [/森|もり/, ['森のざわめきが聞こえる🌲', '「{a}」！木漏れ日がきれいだね']],
+        [/アメコミ/, ['アメコミヒーローみたいな迫力！💥', '「{a}」！ポップで力強い絵になりそう']],
+        [/水彩|絵画|すいさい/, ['絵画みたいな美しさになりそう🎨', '「{a}」！にじみ具合が楽しみ']],
+        [/ドット|ピクセル/, ['レトロゲームの世界だね👾', '「{a}」！ピクセルの味わいがいいね']],
+        [/アニメ/, ['アニメの世界が広がってる！', '「{a}」！動き出しそうな絵になりそう']],
+      ];
+      const MC_GENERIC_REACTIONS = [
+        '「{a}」！いいね、その発想好きだよ✨',
+        'おっ、「{a}」か！想像が膨らむね💭',
+        '「{a}」、メモしたよ！ワクワクしてきた🔥',
+        'なるほど「{a}」！センスが光ってるね⭐',
+        '「{a}」だね！どんな姿になるか楽しみ！',
+        'いい選択！「{a}」のカード、見てみたいな👀',
+        '「{a}」！会場がざわついてるよ🎤',
+      ];
+      function mcReaction(text, colorClass) {
+        const shown = '<strong class="' + colorClass + '">' + escapeHtml(text) + '</strong>';
+        for (const [re, lines] of MC_KEYWORD_REACTIONS) {
+          if (re.test(text)) return mcPick('kw:' + re.source, lines).split('{a}').join(shown);
+        }
+        return mcPick('generic', MC_GENERIC_REACTIONS).split('{a}').join(shown);
+      }
+      const MC_GREETINGS = [
+        'ようこそAIカードスタジオへ！MCルミナだよ🎤 世界に1つだけのカード、一緒に作ろう！',
+        'はい、注目のステージ！今日の主役カードを作るよ✨ MCルミナが案内するね！',
+        'いらっしゃい！カード召喚の時間だよ🌟 まずはキャラを決めよう！',
+        'ようこそ！ルミナのスタジオへ🎙️ 君だけのカード、作っちゃおう！',
+        'やっほー！MCルミナ登場🎤 最高の1枚を召喚しよう！',
+      ];
+      const MC_QUESTIONS = {
+        1: [
+          '①どんな動物や職業のキャラにしたい？',
+          '①主役はどんなキャラにする？動物でも職業でもOK！',
+          '①どんなキャラを召喚したい？自由に言ってみて！',
+          '①まずはキャラ決め！どんな子がいい？',
+        ],
+        2: [
+          '②服装・持ち物・性格の特徴を教えて！',
+          '②そのキャラ、どんな見た目と性格？くわしく聞かせて！',
+          '②特徴を盛り込もう！服装、持ち物、性格は？',
+          '②どんな姿で、どんな性格？教えてね！',
+        ],
+        3: [
+          '③イラストの画風と背景はどうする？',
+          '③どんな絵のタッチと背景がいい？',
+          '③最後に画風と背景を決めよう！',
+          '③仕上げだよ！絵の雰囲気と背景は？',
+        ],
+      };
+      const MC_EXAMPLES = {
+        1: [
+          '（例：猫の魔法使い、サイボーグの侍など）',
+          '（例：ドラゴンの騎士、宇宙海賊、うさぎの探偵など）',
+          '（例：パンダの料理人、忍者の妖精など）',
+        ],
+        3: [
+          '（例：日本のアニメ風で夜の森、アメコミ風で宇宙など）',
+          '（例：水彩画風で桜の城、ドット絵風で夕焼けの海など）',
+          '（例：映画みたいにリアルで火山、絵本風で雲の上など）',
+        ],
+      };
+      const MC_SUMMON_LINES = [
+        '完璧！エネルギー最大充填……召喚スタート！！🌟',
+        'よし、材料そろった！カードを召喚するよ…いくよー！✨',
+        '決まったね！ルミナの星パワーで召喚開始っ！⭐',
+        'いいカードになる予感しかしない！生成スタート🔥',
+        'みんな注目！召喚の瞬間だよ…！🎤',
+      ];
+      const MC_DONE_LINES = [
+        '🎉 <strong>カード完成！！</strong>',
+        '🎉 <strong>召喚成功！！</strong>',
+        '🎉 <strong>じゃじゃーん！完成だよ！！</strong>',
+        '🎉 <strong>できあがり！最高の1枚だね！！</strong>',
+      ];
+      const MC_CLOSING_LINES = [
+        '展示モニターにも出るから、みんなで見てみよう。ありがとう！☁️✨',
+        '気に入ったら「もっとこうして」で直せるよ。ありがとう！✨',
+        '世界に1枚だけのカードだよ。大事にしてね！🌟',
+        '「解説を聞く」を押すと、ルミナの声で紹介するよ🎤',
+      ];
+
       function startNewBoothSession() {
         state.step = 1;
         state.answers = { role: '', features: '', styleAndBg: '' };
@@ -2699,7 +2825,9 @@
 
         appendChatMessage(
           'mc',
-          'ようこそ！<ruby>世界<rt>せかい</rt></ruby>に1つだけのカードを<ruby>作<rt>つく</rt></ruby>りましょう！✨<br><strong class="text-cyan-300">①どんな<ruby>動物<rt>どうぶつ</rt></ruby>や<ruby>職業<rt>しょくぎょう</rt></ruby>のキャラにしたいですか？</strong><br><span class="text-xs text-slate-300">（<ruby>例<rt>れい</rt></ruby>：<ruby>猫<rt>ねこ</rt></ruby>の<ruby>魔法使<rt>まほうつか</rt></ruby>い、サイボーグの<ruby>侍<rt>さむらい</rt></ruby>など）</span>'
+          mcPick('greet', MC_GREETINGS) +
+          '<br><strong class="text-cyan-300">' + mcPick('q1', MC_QUESTIONS[1]) + '</strong>' +
+          '<br><span class="text-xs text-slate-300">' + mcPick('ex1', MC_EXAMPLES[1]) + '</span>'
         );
         renderStepChips(1);
       }
@@ -2785,7 +2913,8 @@
           setTimeout(() => {
             appendChatMessage(
               'mc',
-              `おおっ、「<strong class="text-cyan-300">${escapeHtml(text)}</strong>」ですね！最高にワクワクします！🔥<br><strong class="text-fuchsia-300">②そのキャラの<ruby>服装<rt>ふくそう</rt></ruby>・<ruby>持<rt>も</rt></ruby>ち<ruby>物<rt>もの</rt></ruby>・<ruby>性格<rt>せいかく</rt></ruby>などの<ruby>特徴<rt>とくちょう</rt></ruby>を<ruby>教<rt>おし</rt></ruby>えてください！</strong>`
+              mcReaction(text, 'text-cyan-300') +
+              '<br><strong class="text-fuchsia-300">' + mcPick('q2', MC_QUESTIONS[2]) + '</strong>'
             );
           }, 260);
         } else if (state.step === 2) {
@@ -2797,7 +2926,9 @@
           setTimeout(() => {
             appendChatMessage(
               'mc',
-              `なるほど、「<strong class="text-fuchsia-300">${escapeHtml(text)}</strong>」ですね！バッチリ決まってます！⚡<br><strong class="text-amber-300">③どんなイラストの<ruby>雰囲気<rt>ふんいき</rt></ruby>（<ruby>画風<rt>がふう</rt></ruby>）と<ruby>背景<rt>はいけい</rt></ruby>がいいですか？</strong><br><span class="text-xs text-slate-300">（<ruby>例<rt>れい</rt></ruby>：<ruby>日本<rt>にほん</rt></ruby>のアニメ<ruby>風<rt>ふう</rt></ruby>で<ruby>夜<rt>よる</rt></ruby>の<ruby>森<rt>もり</rt></ruby>、アメコミ<ruby>風<rt>ふう</rt></ruby>で<ruby>宇宙<rt>うちゅう</rt></ruby>など）</span>`
+              mcReaction(text, 'text-fuchsia-300') +
+              '<br><strong class="text-amber-300">' + mcPick('q3', MC_QUESTIONS[3]) + '</strong>' +
+              '<br><span class="text-xs text-slate-300">' + mcPick('ex3', MC_EXAMPLES[3]) + '</span>'
             );
           }, 260);
         } else if (state.step === 3) {
@@ -2808,7 +2939,8 @@
 
           appendChatMessage(
             'mc',
-            '<ruby>完璧<rt>かんぺき</rt></ruby>です！ではカードを<ruby>生成<rt>せいせい</rt></ruby>します！<br>エネルギー<ruby>最大<rt>さいだい</rt></ruby><ruby>充填<rt>じゅうてん</rt></ruby>……<strong class="text-amber-300"><ruby>召喚<rt>しょうかん</rt></ruby>スタート！！</strong>🌟'
+            mcReaction(text, 'text-amber-300') +
+            '<br><strong class="text-amber-300">' + mcPick('summon', MC_SUMMON_LINES) + '</strong>'
           );
 
           await generateAndRevealCard();
@@ -2985,14 +3117,14 @@
         const rTheme = RARITY_CONFIG[cardObj.rarity] || RARITY_CONFIG[3];
         appendChatMessage(
           'mc',
-          `🎉 <strong>カードが完成しました！！</strong><br>
+          (cardObj.rarity >= 5 ? '🌟✨ <strong>レジェンド級の輝き…！カード完成！！</strong> ✨🌟' : cardObj.rarity === 4 ? '🎉 <strong>すごい輝き！カード完成！！</strong>' : mcPick('done', MC_DONE_LINES)) + `<br>
           <div class="mt-2 p-2.5 rounded-xl bg-slate-950/90 border border-cyan-500/40 space-y-1 text-xs">
             <div>📛 <span class="text-slate-400">キャラクター名：</span><strong class="text-white text-sm">${escapeHtml(cardObj.name)}</strong></div>
             <div>✨ <span class="text-slate-400">レアリティ：</span><strong style="color:${rTheme.primary}">${rTheme.stars}（${rTheme.code}）</strong></div>
             <div>⚡ <span class="text-slate-400">必殺技：</span><strong class="text-amber-300">${escapeHtml(cardObj.specialMove)}</strong></div>
             <div>📜 <span class="text-slate-400">プロフィール：</span><span class="text-slate-200">${escapeHtml(cardObj.profile)}</span></div>
           </div>
-          <p class="mt-2">カードはストレージに自動保存されるよ！展示モニターにも出るから、みんなで見てみよう。ありがとうございました！☁️✨</p>`
+          <p class="mt-2">${mcPick('closing', MC_CLOSING_LINES)}</p>`
         );
       }
 
