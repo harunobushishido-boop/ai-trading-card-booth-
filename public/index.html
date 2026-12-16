@@ -3643,9 +3643,9 @@
         if (!el) {
           el = document.createElement('div');
           el.id = 'announce-banner';
-          el.className = 'fixed left-1/2 top-4 -translate-x-1/2 cursor-pointer';
-          el.style.zIndex = '95';
-          el.innerHTML = '<div class="flex items-center gap-3 rounded-2xl border-2 border-cyan-300 bg-slate-900/95 px-5 py-3 shadow-2xl shadow-cyan-500/30 backdrop-blur-md"><span class="text-base md:text-lg font-black text-white"></span></div>';
+          // left-1/2・top-4・-translate-x-1/2 はコンパイル済みCSSに無く、画面外に出ていたためインラインで指定する
+          el.style.cssText = 'position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:95;cursor:pointer;max-width:92vw;';
+          el.innerHTML = '<div class="flex items-center gap-3 rounded-2xl border-2 bg-slate-900/95 px-5 py-3 shadow-2xl shadow-cyan-500/30 backdrop-blur-md" style="border-color:#67e8f9"><span class="text-base font-black text-white"></span></div>';
           el.addEventListener('click', () => el.classList.add('hidden'));
           document.body.appendChild(el);
         }
