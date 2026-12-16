@@ -3225,25 +3225,39 @@
             const jd = await jr.json();
             const job = jd && jd.job;
             if (!job || !forgingTextEl) return;
-            // 混んでいるときは待ち順番、自分だけのときは経過時間を表示する
-            const queueNote = (jd.queue && jd.queue.total > 1)
-              ? `（今は${jd.queue.total}人が同時に作っています。あなたは${jd.queue.position}番目です）`
-              : (typeof job.elapsedSec === 'number' ? `（経過時間：${job.elapsedSec}秒）` : '');
-            const setForgingText = (t) => {
-              forgingTextEl.innerHTML = annotateFurigana(escapeHtml(t));
-              enhanceFuriganaIn(forgingTextEl);
+            // 混んでいるときは待ち順番、自分だけのときは経過時間を表示する。
+            // 数字だけを書き換える (文章全体とふりがなを作り直すと毎秒ピカピカするため)
+            const note = (jd.queue && jd.queue.total > 1)
+              ? { type: 'queue', nums: [jd.queue.total, jd.queue.position] }
+              : (typeof job.elapsedSec === 'number' ? { type: 'elapsed', nums: [job.elapsedSec] } : { type: 'none', nums: [] });
+            const setForgingText = (main) => {
+              const sig = main + '|' + note.type;
+              if (forgingTextEl.dataset.sig !== sig) {
+                forgingTextEl.dataset.sig = sig;
+                const noteHtml = note.type === 'queue'
+                  ? '（<ruby>今<rt>いま</rt></ruby>は<span class="forging-num"></span><ruby>人<rt>にん</rt></ruby>が<ruby>同時<rt>どうじ</rt></ruby>に<ruby>作<rt>つく</rt></ruby>っています。あなたは<span class="forging-num"></span><ruby>番目<rt>ばんめ</rt></ruby>です）'
+                  : note.type === 'elapsed'
+                    ? '（<ruby>経過時間<rt>けいかじかん</rt></ruby>：<span class="forging-num"></span><ruby>秒<rt>びょう</rt></ruby>）'
+                    : '';
+                forgingTextEl.innerHTML = annotateFurigana(escapeHtml(main)) + noteHtml;
+                enhanceFuriganaIn(forgingTextEl);
+              }
+              const numEls = forgingTextEl.querySelectorAll('.forging-num');
+              note.nums.forEach((n, i) => {
+                if (numEls[i] && numEls[i].textContent !== String(n)) numEls[i].textContent = String(n);
+              });
             };
             if (job.phase === 'text') {
-              setForgingText(`カードの文章（名前・必殺技・プロフィール）を考えています…${queueNote}`);
+              setForgingText('カードの文章（名前・必殺技・プロフィール）を考えています…');
             } else if (job.phase === 'image') {
               const pn = providerShortNames[job.providerKey] || '';
-              setForgingText(pn ? `絵を描いています…（${pn}で生成中）${queueNote}` : `絵を描いています…${queueNote}`);
+              setForgingText(pn ? `絵を描いています…（${pn}で生成中）` : '絵を描いています…');
             }
           } catch (_) { /* 状態表示だけなので失敗しても生成は続ける */ }
         }, 1200);
         const stopJobPoll = () => {
           clearInterval(jobPollTimer);
-          if (forgingTextEl) forgingTextEl.innerHTML = forgingDefaultHtml;
+          if (forgingTextEl) { forgingTextEl.innerHTML = forgingDefaultHtml; delete forgingTextEl.dataset.sig; }
         };
         try {
           const res = await fetch('/api/generate-card', {
