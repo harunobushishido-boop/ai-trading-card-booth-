@@ -739,9 +739,11 @@
       <!-- タブ -->
       <div class="flex gap-1.5 mb-4 flex-wrap sticky top-0 bg-slate-950 py-2 z-10" id="console-tabs">
         <button type="button" data-ctab="status" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">📡 状態</button>
+        <button type="button" data-ctab="ops" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">📣 運営</button>
         <button type="button" data-ctab="cards" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🃏 カード</button>
         <button type="button" data-ctab="api" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🎨 画像API</button>
         <button type="button" data-ctab="showcase" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🍣 展示</button>
+        <button type="button" data-ctab="mc" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🎤 MCルミナ</button>
         <button type="button" data-ctab="device" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">💻 この端末</button>
         <button type="button" data-ctab="danger" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">⚠️ 削除</button>
       </div>
@@ -771,6 +773,23 @@
         </div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">📊 カード生成数</h4>
         <div id="console-stats" class="text-xs text-slate-200">読み込み中…</div>
+      </section>
+
+      <!-- 運営 -->
+      <section data-cpanel="ops" class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+        <h3 class="font-display font-black text-sm text-amber-200 tracking-wider mb-1">📣 運営（お知らせ・来場者・端末操作）</h3>
+        <h4 class="mt-3 mb-1.5 text-xs font-bold text-slate-300">📣 全端末へのお知らせ</h4>
+        <div class="flex gap-2">
+          <input id="announce-input" type="text" maxlength="80" placeholder="例：あと10分で受付終了です" class="flex-1 min-w-0 rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white text-xs font-bold">
+          <button id="btn-announce-send" type="button" class="px-4 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-cyan-600 to-fuchsia-600 hover:from-cyan-500 hover:to-fuchsia-500 text-white shadow-md transition active:scale-95">送る</button>
+        </div>
+        <div class="flex gap-2 flex-wrap mt-2">
+          <button type="button" data-announce-preset="まもなく受付終了です！作りたい人は急いでね" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">⏰ まもなく受付終了</button>
+          <button type="button" data-announce-preset="混雑しています。順番に案内するので少し待ってね" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">👥 混雑中</button>
+          <button type="button" data-announce-preset="展示モニターに新しいカードが出たよ！見てみてね" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">🃏 新カード展示中</button>
+          <button type="button" data-announce-preset="ありがとうございました！また来てね" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">🙏 お礼</button>
+        </div>
+        <p class="text-[10px] text-slate-500 mt-1.5">ブースと展示の全端末の画面上部に、大きく表示されます（約15秒）。定型文ボタンはワンタップで送れます。</p>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">👥 来場者数</h4>
         <div class="flex items-center gap-2 flex-wrap">
           <span class="text-2xl font-black text-white leading-none"><span id="visitor-count">0</span><span class="text-xs text-slate-400 ml-1">人</span></span>
@@ -802,18 +821,6 @@
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">🔀 サブサーバーへ移行（緊急時）</h4>
         <div id="console-migrate" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
         <p class="text-[10px] text-slate-500 mt-1.5">このサーバーにつながっている全端末（この管理画面も含む）を、選んだサーバーへ移動させます。カードと設定は端末が持っているので、移行先でもそのまま続けられます。移行先の管理画面では、もう一度パスワードが必要です。</p>
-        <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">📣 全端末へのお知らせ</h4>
-        <div class="flex gap-2">
-          <input id="announce-input" type="text" maxlength="80" placeholder="例：あと10分で受付終了です" class="flex-1 min-w-0 rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-white text-xs font-bold">
-          <button id="btn-announce-send" type="button" class="px-4 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-cyan-600 to-fuchsia-600 hover:from-cyan-500 hover:to-fuchsia-500 text-white shadow-md transition active:scale-95">送る</button>
-        </div>
-        <div class="flex gap-2 flex-wrap mt-2">
-          <button type="button" data-announce-preset="まもなく受付終了です！作りたい人は急いでね" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">⏰ まもなく受付終了</button>
-          <button type="button" data-announce-preset="混雑しています。順番に案内するので少し待ってね" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">👥 混雑中</button>
-          <button type="button" data-announce-preset="展示モニターに新しいカードが出たよ！見てみてね" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">🃏 新カード展示中</button>
-          <button type="button" data-announce-preset="ありがとうございました！また来てね" class="px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">🙏 お礼</button>
-        </div>
-        <p class="text-[10px] text-slate-500 mt-1.5">ブースと展示の全端末の画面上部に、大きく表示されます（約15秒）。定型文ボタンはワンタップで送れます。</p>
       </section>
 
       <!-- カード管理 -->
@@ -914,6 +921,37 @@
         </div>
       </section>
 
+      <!-- MCルミナ -->
+      <section data-cpanel="mc" class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
+        <h3 class="font-display font-black text-sm text-fuchsia-300 tracking-wider mb-3">🎤 MCルミナの設定</h3>
+        <p class="text-xs font-bold text-fuchsia-300 mb-1.5">MCルミナの顔（全端末共通）</p>
+        <p id="settings-mc-avatar-state" class="text-[11px] text-slate-400 mb-2">現在：いつもの顔</p>
+        <div class="flex gap-2 mb-2">
+          <button type="button" data-mc-avatar="default" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><img src="/mc-avatar/default.webp" alt="" style="width:3rem;height:3rem;border-radius:9999px;object-fit:cover;display:block;margin:0 auto 0.25rem">いつもの顔</button>
+          <button type="button" data-mc-avatar="excited" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><img src="/mc-avatar/excited.webp" alt="" style="width:3rem;height:3rem;border-radius:9999px;object-fit:cover;display:block;margin:0 auto 0.25rem">大興奮</button>
+          <button type="button" data-mc-avatar="cool" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><img src="/mc-avatar/cool.webp" alt="" style="width:3rem;height:3rem;border-radius:9999px;object-fit:cover;display:block;margin:0 auto 0.25rem">クール</button>
+          <button type="button" data-mc-avatar="pink" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><img src="/mc-avatar/pink.webp" alt="" style="width:3rem;height:3rem;border-radius:9999px;object-fit:cover;display:block;margin:0 auto 0.25rem">ピンク髪</button>
+        </div>
+        <label class="block w-full py-2.5 rounded-xl font-bold text-sm text-center bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95 cursor-pointer">📷 好きな画像に変える<input id="mc-avatar-upload" type="file" accept="image/*" class="hidden"></label>
+        <p class="text-[10px] text-slate-500 mt-1.5">選んだ顔は全端末のMCルミナに反映されます。アップロードした画像は中央を正方形に切り取って保存されます。</p>
+        <div class="border-t border-slate-700 my-4"></div>
+        <p class="text-xs font-bold text-emerald-300 mb-1.5">読み上げの音声（全端末共通）</p>
+        <p id="settings-tts-state" class="text-[11px] text-slate-400 mb-2">現在：高速API・春日部つむぎ</p>
+        <div class="flex gap-2 mb-2">
+          <button type="button" data-tts-provider="fast" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">高速API</button>
+          <button type="button" data-tts-provider="slow" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">低速API</button>
+          <button type="button" data-tts-provider="engine" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">エンジン</button>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" data-tts-speaker="8" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">春日部つむぎ</button>
+          <button type="button" data-tts-speaker="3" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">ずんだもん</button>
+          <button type="button" data-tts-speaker="2" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">四国めたん</button>
+          <button type="button" data-tts-speaker="9" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">波音リツ</button>
+          <button type="button" data-tts-speaker="10" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">雨晴はう</button>
+        </div>
+        <p class="text-[10px] text-slate-500 mt-1.5">選んだ方式が使えないときは、自動で次の方式に切り替わります（高速API→低速API→エンジン）。低速APIはキー不要ですが、読み上げ開始まで少し時間がかかります。</p>
+      </section>
+
       <!-- この端末の設定 -->
       <section data-cpanel="device" class="bg-slate-900 border border-slate-700 rounded-2xl p-4 mb-4">
         <h3 class="font-display font-black text-sm text-slate-200 tracking-wider mb-3">💻 この端末の設定</h3>
@@ -933,33 +971,6 @@
         <p class="text-xs font-bold text-sky-300 mb-1.5">効果音（全端末共通）</p>
         <p id="settings-sound-state" class="text-[11px] text-slate-400 mb-2">現在：音あり（全端末共通）</p>
         <button id="btn-sound-setting-toggle" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95">音をオフにする</button>
-        <div class="border-t border-slate-700 my-4"></div>
-        <p class="text-xs font-bold text-emerald-300 mb-1.5">読み上げの音声（全端末共通）</p>
-        <p id="settings-tts-state" class="text-[11px] text-slate-400 mb-2">現在：高速API・春日部つむぎ</p>
-        <div class="flex gap-2 mb-2">
-          <button type="button" data-tts-provider="fast" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">高速API</button>
-          <button type="button" data-tts-provider="slow" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">低速API</button>
-          <button type="button" data-tts-provider="engine" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">エンジン</button>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" data-tts-speaker="8" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">春日部つむぎ</button>
-          <button type="button" data-tts-speaker="3" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">ずんだもん</button>
-          <button type="button" data-tts-speaker="2" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">四国めたん</button>
-          <button type="button" data-tts-speaker="9" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">波音リツ</button>
-          <button type="button" data-tts-speaker="10" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">雨晴はう</button>
-        </div>
-        <p class="text-[10px] text-slate-500 mt-1.5">選んだ方式が使えないときは、自動で次の方式に切り替わります（高速API→低速API→エンジン）。低速APIはキー不要ですが、読み上げ開始まで少し時間がかかります。</p>
-        <div class="border-t border-slate-700 my-4"></div>
-        <p class="text-xs font-bold text-fuchsia-300 mb-1.5">MCルミナの顔（全端末共通）</p>
-        <p id="settings-mc-avatar-state" class="text-[11px] text-slate-400 mb-2">現在：いつもの顔</p>
-        <div class="flex gap-2 mb-2">
-          <button type="button" data-mc-avatar="default" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><img src="/mc-avatar/default.webp" alt="" style="width:3rem;height:3rem;border-radius:9999px;object-fit:cover;display:block;margin:0 auto 0.25rem">いつもの顔</button>
-          <button type="button" data-mc-avatar="excited" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><img src="/mc-avatar/excited.webp" alt="" style="width:3rem;height:3rem;border-radius:9999px;object-fit:cover;display:block;margin:0 auto 0.25rem">大興奮</button>
-          <button type="button" data-mc-avatar="cool" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><img src="/mc-avatar/cool.webp" alt="" style="width:3rem;height:3rem;border-radius:9999px;object-fit:cover;display:block;margin:0 auto 0.25rem">クール</button>
-          <button type="button" data-mc-avatar="pink" class="flex-1 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95"><img src="/mc-avatar/pink.webp" alt="" style="width:3rem;height:3rem;border-radius:9999px;object-fit:cover;display:block;margin:0 auto 0.25rem">ピンク髪</button>
-        </div>
-        <label class="block w-full py-2.5 rounded-xl font-bold text-sm text-center bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 shadow-md transition active:scale-95 cursor-pointer">📷 好きな画像に変える<input id="mc-avatar-upload" type="file" accept="image/*" class="hidden"></label>
-        <p class="text-[10px] text-slate-500 mt-1.5">選んだ顔は全端末のMCルミナに反映されます。アップロードした画像は中央を正方形に切り取って保存されます。</p>
         <div class="border-t border-slate-700 my-4"></div>
         <p class="text-xs font-bold text-amber-300 mb-1.5">通知</p>
         <p id="settings-notify-state" class="text-[11px] text-slate-400 mb-2">現在：未設定</p>
@@ -3624,7 +3635,9 @@
         showAnnounceBanner._timer = setTimeout(() => el.classList.add('hidden'), 15000);
       }
       function handleAnnounce(data) {
-        if (isAdminMode || isEmbed) return;
+        if (isEmbed) return;
+        // 管理画面でも確認用に表示する。タブが裏にある間は消費せず、表に出てから出す
+        if (document.hidden) return;
         if (!data || !data.announce || typeof data.announce.at !== 'number') return;
         const at = data.announce.at;
         if (at <= state.announceSeenAt) return;
@@ -4173,6 +4186,7 @@
             })
           });
           const data = await res.json().catch(() => null);
+          if (data && data.announce) handleAnnounce(data);
           // 管理画面からの遠隔操作 (開き直し・モード切替) が届いていたら実行する
           if (data && data.command) {
             const cmd = data.command;

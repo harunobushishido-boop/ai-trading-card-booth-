@@ -2751,9 +2751,9 @@ app.post('/api/device/ping', (req, res) => {
   const cmd = deviceCommands.get(id);
   if (cmd) {
     deviceCommands.delete(id);
-    return res.json({ ok: true, command: cmd });
+    return res.json({ ok: true, command: cmd, announce });
   }
-  res.json({ ok: true });
+  res.json({ ok: true, announce });
 });
 
 let lastCpuUsage = process.cpuUsage();
