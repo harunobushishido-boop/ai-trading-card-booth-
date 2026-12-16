@@ -3664,11 +3664,9 @@
         if (at <= state.announceSeenAt) return;
         state.announceSeenAt = at;
         if (!at || !data.announce.text) return;
-        // 送られてから10分以内のお知らせは、ページを開いた後・開き直した後でも1回だけ出す
-        // (以前は「ページを開いた時点のお知らせ」が基準になり、再読み込みすると二度と出なかった)
-        const shownAt = Number(sessionStorage.getItem('booth-announce-shown') || 0);
-        if (at > shownAt && (Date.now() - at) < 10 * 60 * 1000) {
-          sessionStorage.setItem('booth-announce-shown', String(at));
+        // 送られてから10分以内のお知らせは出す。表示済み記録はメモリ内だけにする
+        // (sessionStorageに残すと、版数更新の自動再読み込みで一瞬出て消えた後、二度と出なかった)
+        if ((Date.now() - at) < 10 * 60 * 1000) {
           showAnnounceBanner(data.announce.text);
         }
       }
