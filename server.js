@@ -140,6 +140,8 @@ const runtimeSettings = {
   // MCルミナの顔 (2026-12-16)。プリセットID (default/excited/cool/pink) か、管理画面から
   // アップロードされた画像の data URL。全端末共通で、status には種類だけを載せる
   mcAvatar: 'default',
+  // 受付終了モード (2026-12-16)。true の間、ブース画面は受付終了表示になる (展示はそのまま)
+  receptionClosed: false,
   // 展示 (回転寿司) の設定。総管理画面から変更し、全端末が /api/status 経由で受け取る
   showcase: { rows: 2, max: 60, speed: 20, cutin: true, paused: false, theme: 'neon' },
 };
@@ -208,6 +210,7 @@ function applySettingsPayload(saved) {
   if (typeof saved.furigana === 'boolean') runtimeSettings.furigana = saved.furigana;
   if (typeof saved.wakeLock === 'boolean') runtimeSettings.wakeLock = saved.wakeLock;
   if (typeof saved.sound === 'boolean') runtimeSettings.sound = saved.sound;
+  if (typeof saved.receptionClosed === 'boolean') runtimeSettings.receptionClosed = saved.receptionClosed;
   if (Number.isFinite(saved.visitorCount)) runtimeSettings.visitorCount = Math.max(0, Math.round(saved.visitorCount));
   if (Number.isFinite(saved.rarityBoost)) runtimeSettings.rarityBoost = Math.min(60, Math.max(0, Math.round(saved.rarityBoost)));
   if (['fast', 'slow', 'engine'].includes(saved.ttsProvider)) runtimeSettings.ttsProvider = saved.ttsProvider;
@@ -2751,9 +2754,9 @@ app.post('/api/device/ping', (req, res) => {
   const cmd = deviceCommands.get(id);
   if (cmd) {
     deviceCommands.delete(id);
-    return res.json({ ok: true, command: cmd, announce });
+    return res.json({ ok: true, command: cmd, announce, receptionClosed: runtimeSettings.receptionClosed });
   }
-  res.json({ ok: true, announce });
+  res.json({ ok: true, announce, receptionClosed: runtimeSettings.receptionClosed });
 });
 
 let lastCpuUsage = process.cpuUsage();
@@ -2900,6 +2903,7 @@ app.get('/api/admin/status', (req, res) => {
     sound: runtimeSettings.sound,
     visitorCount: runtimeSettings.visitorCount,
     rarityBoost: runtimeSettings.rarityBoost,
+    receptionClosed: runtimeSettings.receptionClosed,
     ttsProvider: runtimeSettings.ttsProvider,
     ttsSpeaker: runtimeSettings.ttsSpeaker,
     ...mcAvatarInfo(),
@@ -2968,6 +2972,7 @@ app.post('/api/admin/settings', (req, res) => {
     wakeLock: runtimeSettings.wakeLock,
     sound: runtimeSettings.sound,
     rarityBoost: runtimeSettings.rarityBoost,
+    receptionClosed: runtimeSettings.receptionClosed,
     ttsProvider: runtimeSettings.ttsProvider,
     ttsSpeaker: runtimeSettings.ttsSpeaker,
     mcAvatar: runtimeSettings.mcAvatar,
@@ -2995,6 +3000,7 @@ app.post('/api/admin/settings', (req, res) => {
   if (typeof body.furigana === 'boolean') next.furigana = body.furigana;
   if (typeof body.wakeLock === 'boolean') next.wakeLock = body.wakeLock;
   if (typeof body.sound === 'boolean') next.sound = body.sound;
+  if (typeof body.receptionClosed === 'boolean') next.receptionClosed = body.receptionClosed;
   if (Number.isFinite(body.rarityBoost)) next.rarityBoost = Math.min(60, Math.max(0, Math.round(body.rarityBoost)));
   if (['fast', 'slow', 'engine'].includes(body.ttsProvider)) next.ttsProvider = body.ttsProvider;
   if (Number.isFinite(body.ttsSpeaker)) next.ttsSpeaker = Math.min(999, Math.max(0, Math.round(body.ttsSpeaker)));
@@ -3011,13 +3017,14 @@ app.post('/api/admin/settings', (req, res) => {
   runtimeSettings.wakeLock = next.wakeLock;
   runtimeSettings.sound = next.sound;
   runtimeSettings.rarityBoost = next.rarityBoost;
+  runtimeSettings.receptionClosed = next.receptionClosed;
   runtimeSettings.ttsProvider = next.ttsProvider;
   runtimeSettings.ttsSpeaker = next.ttsSpeaker;
   runtimeSettings.mcAvatar = next.mcAvatar;
   runtimeSettings.showcase = next.showcase;
   saveRuntimeSettings();
   logAdmin('admin-settings', JSON.stringify({ ...runtimeSettings, mcAvatar: mcAvatarInfo().mcAvatar }).slice(0, 240));
-  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, furigana: runtimeSettings.furigana, wakeLock: runtimeSettings.wakeLock, sound: runtimeSettings.sound, rarityBoost: runtimeSettings.rarityBoost, ttsProvider: runtimeSettings.ttsProvider, ttsSpeaker: runtimeSettings.ttsSpeaker, ...mcAvatarInfo(), showcase: runtimeSettings.showcase });
+  res.json({ ok: true, imageOrder: runtimeSettings.imageOrder, imageEnabled: runtimeSettings.imageEnabled, raceStaggerMs: runtimeSettings.raceStaggerMs, furigana: runtimeSettings.furigana, wakeLock: runtimeSettings.wakeLock, sound: runtimeSettings.sound, rarityBoost: runtimeSettings.rarityBoost, receptionClosed: runtimeSettings.receptionClosed, ttsProvider: runtimeSettings.ttsProvider, ttsSpeaker: runtimeSettings.ttsSpeaker, ...mcAvatarInfo(), showcase: runtimeSettings.showcase });
 });
 
 app.post('/api/admin/test', async (req, res) => {
