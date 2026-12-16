@@ -26,7 +26,7 @@
   .text-2xl{font-size:1.5rem;line-height:2rem}.text-4xl{font-size:2.25rem;line-height:2.5rem}
   .text-5xl{font-size:3rem;line-height:1}.text-\[9px\]{font-size:9px}
   .leading-none{line-height:1}.leading-tight{line-height:1.25}
-  .bg-red-600{background-color:#dc2626}.bg-emerald-600{background-color:#059669}
+  .bg-slate-600{background-color:#475569}.bg-red-600{background-color:#dc2626}.bg-emerald-600{background-color:#059669}
   .bg-amber-600{background-color:#d97706}.bg-cyan-700{background-color:#0e7490}
   .bg-fuchsia-400{background-color:#e879f9}
   .bg-amber-500\/15{background-color:rgba(245,158,11,.15)}.bg-amber-500\/25{background-color:rgba(245,158,11,.25)}
@@ -5520,7 +5520,7 @@
             meta.className = 'min-w-0';
             const creatorLabel = card.createdByDeviceName ? `作成：${escapeHtml(card.createdByDeviceName)}`
               : card.createdByDeviceId ? '作成：名前なし端末' : '作成：不明';
-            meta.innerHTML = `<div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-display font-black bg-slate-800 text-white border border-white/20">NO.${String(card.cardNumber || '001').padStart(3, '0')}</span>${card.sample ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-400 text-slate-950">サンプル</span>' : ''}<span class="text-[10px] font-black" style="color:${(RARITY_CONFIG[Math.min(5, Math.max(1, Number(card.rarity) || 3))] || {}).primary || '#fff'}">${'★'.repeat(Math.min(5, Math.max(1, Number(card.rarity) || 3)))}</span></div><div class="text-xs font-bold text-white truncate mt-1">${escapeHtml(card.name || '')}</div><div class="text-[10px] truncate" style="color:#94a3b8;margin-top:2px">${creatorLabel}</div>`;
+            meta.innerHTML = `<div class="flex items-center gap-1.5"><span class="px-1.5 py-0.5 rounded text-[10px] font-display font-black bg-slate-800 text-white border border-white/20">NO.${String(card.cardNumber || '001').padStart(3, '0')}</span>${card.sample ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-black bg-amber-400 text-slate-950" style="white-space:nowrap;flex-shrink:0">サンプル</span>' : ''}<span class="text-[10px] font-black" style="color:${(RARITY_CONFIG[Math.min(5, Math.max(1, Number(card.rarity) || 3))] || {}).primary || '#fff'}">${'★'.repeat(Math.min(5, Math.max(1, Number(card.rarity) || 3)))}</span></div><div class="text-xs font-bold text-white truncate mt-1">${escapeHtml(card.name || '')}</div><div class="text-[10px] truncate" style="color:#94a3b8;margin-top:2px">${creatorLabel}</div>`;
             const del = document.createElement('button');
             del.type = 'button';
             del.textContent = '🗑 このカードを削除';
