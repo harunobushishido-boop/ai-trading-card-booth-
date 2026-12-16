@@ -250,6 +250,7 @@
        MODE 1: 制作ブースモード (デフォルト画面)
        ===================================================================== -->
   <div id="booth-app" class="h-screen w-screen overflow-hidden flex flex-col furigana-on">
+    <button id="btn-staff-call" type="button" style="position:fixed;left:12px;bottom:12px;z-index:60;" class="px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-slate-600 text-xs font-bold text-slate-200 transition active:scale-95">🙋 スタッフを呼ぶ</button>
     <div id="reception-closed-overlay" class="hidden" style="position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;background:radial-gradient(900px 520px at 50% 0%, rgba(34,211,238,0.18), transparent 60%), radial-gradient(800px 500px at 85% 100%, rgba(217,70,239,0.16), transparent 60%), rgba(2,6,23,0.97);">
       <div style="text-align:center;padding:24px;max-width:640px;">
         <img id="reception-closed-img" alt="MCルミナ" style="width:160px;height:160px;border-radius:9999px;object-fit:cover;border:4px solid #22d3ee;margin:0 auto 20px;display:block;">
@@ -544,6 +545,9 @@
         <div class="px-3.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs md:text-sm font-bold text-cyan-300">
           <ruby>展示<rt>てんじ</rt></ruby><ruby>枚数<rt>まいすう</rt></ruby>: <span id="showcase-count" class="text-white font-display text-base">0</span> 枚
         </div>
+        <div id="showcase-total" class="px-3.5 py-1.5 rounded-xl bg-slate-900 border border-amber-500/40 text-xs md:text-sm font-bold text-amber-300">
+          みんなで <span id="showcase-total-count" class="text-white font-display text-base">0</span> 枚作ったよ！
+        </div>
 
         <button id="btn-showcase-sound" type="button"
           class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-cyan-300 transition">
@@ -743,11 +747,12 @@
       </div>
       <p class="text-[11px] text-slate-400 mb-4">この画面の設定（API・展示・カード管理）はサーバーに保存され、<strong class="text-slate-200">全ての端末に反映</strong>されます。「この端末の設定」だけは、この端末だけに効きます。サーバー再起動でAPI・展示設定は初期値に戻ります。</p>
 
+      <div id="console-alerts" class="space-y-2 mb-3"></div>
       <!-- タブ -->
       <div class="flex gap-1.5 mb-4 flex-wrap sticky top-0 bg-slate-950 py-2 z-10" id="console-tabs">
         <button type="button" data-ctab="status" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">📡 状態</button>
         <button type="button" data-ctab="ops" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">📣 運営</button>
-        <button type="button" data-ctab="manual" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🖐 手動完成</button>
+        <button type="button" data-ctab="manual" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🖐 手動完成<span id="manual-tab-badge" class="hidden" style="margin-left:6px;background:#e11d48;color:#fff;border-radius:9999px;padding:0 7px;font-size:10px;font-weight:900;"></span></button>
         <button type="button" data-ctab="devices" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🖥 端末</button>
         <button type="button" data-ctab="cards" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🃏 カード</button>
         <button type="button" data-ctab="api" class="console-tab px-3.5 py-2 rounded-xl text-xs font-bold border transition active:scale-95">🎨 画像API</button>
@@ -3760,6 +3765,21 @@
           const data = await fetchStatus();
           if (!data) return false;
           checkClientVersion(data);
+          if (Number.isFinite(data.totalCustomerCards)) {
+            const totalEl = document.getElementById('showcase-total-count');
+            const totalBox = document.getElementById('showcase-total');
+            const prev = state.showcaseTotalCount || 0;
+            if (totalEl) totalEl.textContent = String(data.totalCustomerCards);
+            if (totalBox && data.totalCustomerCards >= 100) {
+              totalBox.style.background = 'linear-gradient(90deg, rgba(245,158,11,0.35), rgba(217,70,239,0.35))';
+              totalBox.style.color = '#fde68a';
+            }
+            if (prev > 0 && prev < 100 && data.totalCustomerCards >= 100) {
+              showAnnounceBanner('🎉 みんなで100枚突破！すごい！');
+              playSound('fanfare', 5);
+            }
+            state.showcaseTotalCount = data.totalCustomerCards;
+          }
           if (data && data.showcase) {
             const sig = JSON.stringify(data.showcase);
             if (sig !== state.showcaseSettingsSig) {
@@ -4207,6 +4227,15 @@
           return hs.enabled ? { hubCards: hs.localCards, hubRev: hs.lastRev } : {};
         } catch (_) { return {}; }
       }
+      let batteryState = null;
+      if (navigator.getBattery) {
+        navigator.getBattery().then((bat) => {
+          const update = () => { batteryState = { pct: Math.round(bat.level * 100), charging: bat.charging }; };
+          update();
+          bat.addEventListener('levelchange', update);
+          bat.addEventListener('chargingchange', update);
+        }).catch(() => {});
+      }
       async function pingDeviceStatus() {
         const cpuPct = Math.min(100, Math.round(longTaskMs / 10)); // 直近約1秒のロングタスク合計 → %
         longTaskMs = 0;
@@ -4227,6 +4256,8 @@
               cpuPct,
               fps,
               cores: typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : null,
+              batteryPct: batteryState ? batteryState.pct : null,
+              batteryCharging: batteryState ? batteryState.charging : null,
               ...hubPingFields()
             })
           });
@@ -4793,6 +4824,51 @@
               ? 'px-4 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-md transition active:scale-95'
               : 'px-4 py-2 rounded-xl font-bold text-xs bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white shadow-md transition active:scale-95';
           }
+        }
+        function renderConsoleAlerts(d) {
+          const box = document.getElementById('console-alerts');
+          if (!box) return;
+          const calls = (d && d.staffCalls) || [];
+          if (knownStaffCallIds && calls.some((c) => !knownStaffCallIds.has(c.id))) {
+            playSound('fanfare', 3);
+            showToast('🙋 スタッフ呼び出しがあります');
+          }
+          knownStaffCallIds = new Set(calls.map((c) => c.id));
+          const activeGen = ((d && d.generating) || []).filter((j) => j.phase === 'text' || j.phase === 'image').length;
+          const manualCount = ((d && d.manualJobs) || []).length;
+          const parts = [];
+          for (const c of calls) {
+            parts.push(`<div class="flex items-center justify-between gap-2 rounded-2xl border-2 border-amber-400 bg-amber-950/80 px-4 py-3"><span class="font-black text-amber-100 text-sm">🙋 ${escapeHtml(c.deviceName || '名前なし端末')} がスタッフを呼んでいます</span><button type="button" data-staff-clear="${c.id}" class="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black transition active:scale-95">対応済み</button></div>`);
+          }
+          if (manualCount > 0) {
+            parts.push(`<div class="flex items-center justify-between gap-2 rounded-2xl border-2 border-rose-500 bg-rose-950/80 px-4 py-3"><span class="font-black text-rose-100 text-sm">⚠️ 生成に失敗したカードが ${manualCount} 件あります</span><button type="button" data-alert-goto="manual" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black transition active:scale-95">手動完成タブへ</button></div>`);
+          }
+          if (activeGen >= 3) {
+            parts.push(`<div class="rounded-2xl border-2 border-orange-400 bg-orange-950/80 px-4 py-3"><span class="font-black text-orange-100 text-sm">🔥 混雑中：今 ${activeGen} 人が同時に生成しています</span></div>`);
+          }
+          box.innerHTML = parts.join('');
+          box.querySelectorAll('[data-staff-clear]').forEach((b) => b.addEventListener('click', async () => {
+            await fetch('/api/admin/staff-call-clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.staffClear }) }).catch(() => {});
+            refreshAdminStatus();
+          }));
+          box.querySelectorAll('[data-alert-goto]').forEach((b) => b.addEventListener('click', () => switchConsoleTab(b.dataset.alertGoto)));
+        }
+        window.__renderReceptionUI = renderReceptionUI;
+        window.__renderConsoleAlerts = renderConsoleAlerts;
+        const staffCallBtn = document.getElementById('btn-staff-call');
+        if (staffCallBtn) {
+          staffCallBtn.addEventListener('click', async () => {
+            staffCallBtn.disabled = true;
+            try {
+              await fetch('/api/staff-call', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceName: localStorage.getItem('booth-device-name') || '' }) });
+              showToast('🙋 スタッフを呼びました。少し待ってね');
+              playSound('pop');
+            } catch (_) {
+              showToast('呼べませんでした。もう一度試してね');
+            } finally {
+              setTimeout(() => { staffCallBtn.disabled = false; }, 5000);
+            }
+          });
         }
         const receptionBtn = document.getElementById('btn-reception-toggle');
         if (receptionBtn) {
@@ -5761,6 +5837,8 @@
       }
 
       const manualJobsCache = new Map();
+      let knownManualIds = null;
+      let knownStaffCallIds = null;
       let migrateArmUrl = '';
       let migrateArmUntil = 0;
       let migrateSig = '';
@@ -6007,7 +6085,8 @@
           renderMigrate(d);
           renderTtsSettingsUI(d);
           renderMcAvatarUI(d);
-          renderReceptionUI(d);
+          if (window.__renderReceptionUI) window.__renderReceptionUI(d);
+          if (window.__renderConsoleAlerts) window.__renderConsoleAlerts(d);
           const visitorEl = document.getElementById('visitor-count');
           if (visitorEl && Number.isFinite(d.visitorCount)) visitorEl.textContent = d.visitorCount;
           document.querySelectorAll('[data-rarity-boost]').forEach((b) => {
@@ -6077,6 +6156,17 @@
             manualWrap.classList.toggle('hidden', mjobs.length === 0);
             const manualEmpty = document.getElementById('console-manual-empty');
             if (manualEmpty) manualEmpty.classList.toggle('hidden', mjobs.length > 0);
+            // 手動完成タブのバッジ + 新しい失敗のアラート音
+            const badge = document.getElementById('manual-tab-badge');
+            if (badge) {
+              badge.textContent = String(mjobs.length);
+              badge.classList.toggle('hidden', mjobs.length === 0);
+            }
+            if (knownManualIds && mjobs.some((j) => !knownManualIds.has(j.id))) {
+              playSound('fanfare', 1);
+              showToast('⚠️ 生成に失敗しました。「手動完成」タブを確認してね');
+            }
+            knownManualIds = new Set(mjobs.map((j) => j.id));
             const sig = mjobs.map((j) => j.id).join(',');
             if (sig !== manualJobsSig) {
               manualJobsSig = sig;
@@ -6137,6 +6227,7 @@
                 <p class="text-[10px] text-slate-400 mt-1">メモリ使用量 ${dev.usedMB}MB ／ 上限 ${dev.limitMB}MB（${pct}%）${dev.deviceMemoryGB ? ` ・ 端末メモリ約${dev.deviceMemoryGB}GB` : ''}</p>` : '<p class="text-[10px] text-slate-500 mt-1">メモリ情報なし（この端末のブラウザでは取得できません）</p>'}
                 <p class="text-[10px] text-slate-400 mt-0.5">CPU負荷 ${dev.cpuPct != null ? `約${dev.cpuPct}%` : '—'}${dev.fps != null ? ` ・ 描画 ${dev.fps} FPS` : ''}${dev.cores ? ` ・ ${dev.cores}コア` : ''}</p>
                 ${dev.hubCards != null ? `<p class="text-[10px] text-slate-400 mt-0.5">💾 キャッシュ ${dev.hubCards}枚を保持（同期rev ${dev.hubRev != null ? dev.hubRev : '—'}）</p>` : ''}
+                ${dev.batteryPct != null ? `<p class="text-[10px] mt-0.5 font-bold ${dev.batteryPct < 20 && !dev.batteryCharging ? 'text-rose-300' : 'text-slate-400'}">🔋 電池 ${dev.batteryPct}%${dev.batteryCharging ? '（充電中）' : ''}${dev.batteryPct < 20 && !dev.batteryCharging ? ' ⚠️ 充電してね' : ''}</p>` : ''}
                 <div class="flex gap-1.5 mt-2 flex-wrap">
                   <button type="button" data-dev-cmd="reload" data-dev-id="${dev.deviceId}" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">🔄 開き直す</button>
                   <button type="button" data-dev-cmd="mode:showcase" data-dev-id="${dev.deviceId}" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">🍣 展示にする</button>

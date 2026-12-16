@@ -2099,6 +2099,7 @@ app.get('/api/status', (req, res) => {
     storageMode: STORAGE_MODE,
     settingsUpdatedAt,
     cardCount: cards.length,
+    totalCustomerCards: Math.max(boothStats.customer, cards.filter((c) => !c.sample).length),
     showcase: runtimeSettings.showcase,
     furigana: runtimeSettings.furigana,
     wakeLock: runtimeSettings.wakeLock,
@@ -2360,6 +2361,12 @@ app.post('/api/cards', async (req, res) => {
   } else {
     cards.push(card);
     countNewCard(card);
+    // レジェンドレア誕生を全端末へ自動お知らせ (2026-12-16)
+    if (!card.sample && card.rarity >= 5) {
+      announce = { text: `🌟 レジェンドレア誕生！「${card.name}」`, at: Date.now() };
+      saveRuntimeSettings();
+      logAdmin('announce', announce.text);
+    }
     if (cards.length > MAX_CARDS) cards = cards.slice(cards.length - MAX_CARDS);
   }
 
@@ -2734,6 +2741,23 @@ async function geminiPing() {
   return { ok: false, reason: lastErr ? lastErr.message : 'unknown' };
 }
 
+// スタッフ呼び出し (2026-12-16)。ブース画面のボタンから管理画面へ知らせる
+const staffCalls = [];
+app.post('/api/staff-call', (req, res) => {
+  const name = String((req.body && req.body.deviceName) || '').slice(0, 40);
+  const call = { id: `call-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, deviceName: name, at: Date.now() };
+  staffCalls.push(call);
+  while (staffCalls.length > 20) staffCalls.shift();
+  logAdmin('staff-call', `${name || '名前なし端末'} がスタッフを呼びました`);
+  res.json({ ok: true, call });
+});
+app.post('/api/admin/staff-call-clear', (req, res) => {
+  const id = String((req.body && req.body.id) || '');
+  const idx = staffCalls.findIndex((c) => c.id === id);
+  if (idx >= 0) staffCalls.splice(idx, 1);
+  res.json({ ok: true, staffCalls });
+});
+
 app.post('/api/device/ping', (req, res) => {
   const b = req.body || {};
   const id = String(b.deviceId || '').slice(0, 40);
@@ -2750,6 +2774,8 @@ app.post('/api/device/ping', (req, res) => {
     cores: Number.isFinite(b.cores) ? Math.round(b.cores) : null,
     hubCards: Number.isFinite(b.hubCards) ? Math.round(b.hubCards) : null,
     hubRev: Number.isFinite(b.hubRev) ? Math.round(b.hubRev) : null,
+    batteryPct: Number.isFinite(b.batteryPct) ? Math.min(100, Math.max(0, Math.round(b.batteryPct))) : null,
+    batteryCharging: typeof b.batteryCharging === 'boolean' ? b.batteryCharging : null,
     lastSeen: Date.now(),
   });
   const cmd = deviceCommands.get(id);
@@ -2829,12 +2855,18 @@ app.post('/api/admin/job-resolve', (req, res) => {
 // 設定として保存して全端末へ配る
 app.post('/api/admin/visitors', (req, res) => {
   const body = req.body || {};
+  const beforeVisitors = runtimeSettings.visitorCount;
   if (Number.isFinite(body.set)) {
     runtimeSettings.visitorCount = Math.max(0, Math.round(body.set));
   } else if (Number.isFinite(body.delta)) {
     runtimeSettings.visitorCount = Math.max(0, runtimeSettings.visitorCount + Math.round(body.delta));
   } else {
     return res.status(400).json({ ok: false, error: 'delta か set を指定してください' });
+  }
+  // 50人ごとの節目を全端末へ自動お知らせ (2026-12-16)
+  const milestone = Math.floor(runtimeSettings.visitorCount / 50) * 50;
+  if (milestone > 0 && beforeVisitors < milestone) {
+    announce = { text: `🎉 来場者${milestone}人突破！ありがとう！`, at: Date.now() };
   }
   saveRuntimeSettings();
   logAdmin('visitors', `来場者数: ${runtimeSettings.visitorCount}`);
@@ -2935,6 +2967,7 @@ app.get('/api/admin/status', (req, res) => {
     migrateTargets: migrateTargetUrls().map((url) => ({ url, self: false, peer: false, lastSyncAt: 0, sentTotal: 0, receivedTotal: 0 })),
     manualJobs: listGenerationJobs().filter((j) => j.manual),
     generating: listGenerationJobs(),
+    staffCalls: staffCalls.filter((c) => Date.now() - c.at < 30 * 60 * 1000),
     nodeId: NODE_ID,
     storageBackup: hubBackupStatus(),
     log: adminLog,
