@@ -774,7 +774,7 @@
           <h3 class="font-display font-black text-sm text-cyan-200 tracking-wider">📡 接続・状態</h3>
           <button id="btn-console-refresh" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-600 transition active:scale-95">状態を更新</button>
         </div>
-        <div id="console-kpis" class="grid grid-cols-2 md:grid-cols-4 gap-2 mb-3"></div>
+        <div id="console-kpis" class="mb-3" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));gap:0.5rem"></div>
         <div id="console-status" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
         <h4 class="mt-4 mb-1.5 text-xs font-bold text-slate-300">💾 キャッシュ・同期状況</h4>
         <div id="console-sync" class="space-y-1.5 text-xs text-slate-200">読み込み中…</div>
@@ -883,7 +883,7 @@
           <button id="btn-remove-samples-confirm" type="button" class="hidden px-3 py-1.5 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white transition active:scale-95">本当に全部消す</button>
           <button id="btn-cards-zip" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">📦 全カードをZIPで保存</button>
         </div>
-        <div id="console-card-grid" class="grid grid-cols-3 gap-2"></div>
+        <div id="console-card-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(9rem,1fr));gap:0.5rem"></div>
         <p id="console-card-empty" class="hidden text-xs text-slate-500 py-4 text-center">カードがありません</p>
       </section>
 
