@@ -3809,6 +3809,16 @@
         let fetchedCards = null;
 
         if (await HubSync.ready()) {
+          // 初回は端末キャッシュのカードを先に表示して真っ暗な待ち時間をなくす
+          if (isInitial && state.showcaseCards.length === 0) {
+            const localCards = HubSync.getCards();
+            if (localCards.length > 0) {
+              state.showcaseCards = localCards;
+              state.knownCardIds = new Set(localCards.map((c) => c.id));
+              state.knownCardSigs = new Map(localCards.map((c) => [c.id, `${(c.imageDataUrl || '').length}:${(c.imageDataUrl || '').slice(-24)}`]));
+              renderShowcaseTrack().catch(() => {});
+            }
+          }
           // 端末キャッシュ方式: ハブから差分を取り込み、この端末の正本から表示する
           await HubSync.pullOnce();
           fetchedCards = HubSync.getCards();
@@ -3844,10 +3854,12 @@
         }
 
         if (isInitial) {
+          const sameAsShown = state.showcaseCards.length === fetchedCards.length
+            && state.showcaseCards.every((c, i) => fetchedCards[i] && c.id === fetchedCards[i].id);
           state.showcaseCards = fetchedCards;
           state.knownCardIds = new Set(fetchedCards.map((c) => c.id));
           state.knownCardSigs = new Map(fetchedCards.map((c) => [c.id, `${(c.imageDataUrl || '').length}:${(c.imageDataUrl || '').slice(-24)}`]));
-          await renderShowcaseTrack();
+          if (!sameAsShown) await renderShowcaseTrack();
           return;
         }
 
@@ -3975,7 +3987,7 @@
         const laneBudget = availH / rowsSetting;
         // 台座 (ラベル) の高さ分を差し引いて、上下が途中で切れないようにする
         const sizeFor = (reserve) => Math.max(52, Math.floor(Math.min(window.innerHeight * 0.375, laneBudget - reserve)));
-        const cardH = sizeFor(56);
+        const cardH = sizeFor(78);
         const cardW = Math.round(cardH * 750 / 1050);
         const smallLabel = cardW < 150;
         // ふりがなONのときは読み (rt) の高さが入るよう、名前の行間を広めに取る。
@@ -4075,7 +4087,8 @@
               });
 
               track.appendChild(itemEl);
-              await renderCardToCanvas(canvas, card);
+              // 描画完了を待つと全カード分直列に待って数秒真っ暗になるため、待たずに流し始める
+              renderCardToCanvas(canvas, card).catch(() => {});
             }
           }
 
