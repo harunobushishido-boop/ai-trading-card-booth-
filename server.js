@@ -2105,6 +2105,7 @@ app.get('/api/status', (req, res) => {
     sound: runtimeSettings.sound,
     ttsProvider: runtimeSettings.ttsProvider,
     ttsSpeaker: runtimeSettings.ttsSpeaker,
+    receptionClosed: runtimeSettings.receptionClosed,
     ...mcAvatarInfo(),
     clientVersion: CLIENT_VERSION,
     forceReloadAt,
