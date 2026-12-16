@@ -168,20 +168,30 @@
     @media (max-width: 700px) {
       #booth-badge { display: none; }
     }
-    /* 下部ボタンのラベルは1行に収める (ふりがなONでもボタン内で折り返さない) */
-    #card-action-bar button { white-space: nowrap; }
+    /* 下部ボタンは絶対に1行: 5個をラベルの長さ比で並べ、文字はJS (fitActionBar) が
+       はみ出さない大きさに調整する。ふりがなONでも折り返さない */
+    #card-action-bar { display: flex; flex-wrap: nowrap; gap: 6px; container-type: inline-size; }
+    #card-action-bar .lbl-short { display: none; }
+    @container (max-width: 480px) {
+      /* 狭いときは短いラベルに切り替えて、文字を小さくしすぎずに1行へ収める */
+      #card-action-bar .lbl-full { display: none; }
+      #card-action-bar .lbl-short { display: inline; }
+      #card-action-bar button:nth-child(1) { flex-grow: 6.4; }
+      #card-action-bar button:nth-child(2) { flex-grow: 4.4; }
+      #card-action-bar button:nth-child(3) { flex-grow: 4.4; }
+      #card-action-bar button:nth-child(4) { flex-grow: 3.4; }
+      #card-action-bar button:nth-child(5) { flex-grow: 5.4; }
+    }
+    #card-action-bar button { flex: 1 1 0; min-width: 0; justify-content: center; padding: 8px 2px; font-size: 11px; white-space: nowrap; }
     #card-action-bar button span { white-space: nowrap; }
+    #card-action-bar button:nth-child(1) { flex-grow: 8.5; }
+    #card-action-bar button:nth-child(2) { flex-grow: 5.5; }
+    #card-action-bar button:nth-child(3) { flex-grow: 7.5; }
+    #card-action-bar button:nth-child(4) { flex-grow: 5.5; }
+    #card-action-bar button:nth-child(5) { flex-grow: 8.5; }
     @media (max-width: 640px) {
       #btn-open-showcase { flex-shrink: 0; }
       #btn-open-showcase span { white-space: nowrap; }
-      /* 下部ボタンは2列に並べて、文字がボタンからはみ出さないようにする */
-      #card-action-bar { display: grid; grid-template-columns: 1fr 1fr; }
-      #card-action-bar button { width: 100%; justify-content: center; padding: 8px 6px; font-size: 11px; }
-    }
-    @media (max-height: 500px) {
-      /* 横向きでは下部ボタンを1列に畳んで、カードの表示領域を確保する */
-      #card-action-bar { display: flex; }
-      #card-action-bar button { width: auto; padding: 6px 8px; font-size: 11px; }
     }
     @media (max-width: 760px), (max-height: 500px) {
       /* 展示ヘッダーを小さくして、スマホでもPCと同じ構図にする */
@@ -488,27 +498,27 @@
         <div id="card-action-bar" class="shrink-0 pt-2.5 mt-1 border-t border-slate-800/80 flex flex-wrap items-center justify-center gap-2 md:gap-3">
           <button id="btn-next-card" type="button"
             class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 transition active:scale-95 flex items-center gap-1.5">
-            <span>🔄 <ruby>次<rt>つぎ</rt></ruby>のカードを<ruby>作<rt>つく</rt></ruby>る</span>
+            <span class="lbl-full">🔄 <ruby>次<rt>つぎ</rt></ruby>のカードを<ruby>作<rt>つく</rt></ruby>る</span><span class="lbl-short">🔄 <ruby>次<rt>つぎ</rt></ruby>のカード</span>
           </button>
 
           <button id="btn-zoom-photo" type="button" disabled
             class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-fuchsia-500/25 transition active:scale-95 flex items-center gap-1.5">
-            <span>🔍 <ruby>大<rt>おお</rt></ruby>きく<ruby>表示<rt>ひょうじ</rt></ruby></span>
+            <span class="lbl-full">🔍 <ruby>大<rt>おお</rt></ruby>きく<ruby>表示<rt>ひょうじ</rt></ruby></span><span class="lbl-short">🔍 <ruby>大<rt>おお</rt></ruby>きく</span>
           </button>
 
           <button id="btn-revise-image" type="button" disabled
             class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-cyan-500/25 transition active:scale-95 flex items-center gap-1.5">
-            <span>✏️ もっとこうして</span>
+            <span class="lbl-full">✏️ もっとこうして</span><span class="lbl-short">✏️ <ruby>直<rt>なお</rt></ruby>して</span>
           </button>
 
           <button id="btn-read-card" type="button" disabled
             class="hidden px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-emerald-500/25 transition active:scale-95 flex items-center gap-1.5">
-            <span>🔊 <ruby>解説<rt>かいせつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>く</span>
+            <span class="lbl-full">🔊 <ruby>解説<rt>かいせつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>く</span><span class="lbl-short">🔊 <ruby>聞<rt>き</rt></ruby>く</span>
           </button>
 
           <button id="btn-remove-card" type="button" disabled
             class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-rose-500/25 transition active:scale-95 flex items-center gap-1.5">
-            <span>🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>
+            <span class="lbl-full">🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span><span class="lbl-short">🗑️ <ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>
           </button>
         </div>
       </section>
@@ -1690,16 +1700,39 @@
         return lines;
       }
 
+      // ===== 下部ボタンを絶対に1行に収める: 文字がはみ出さない大きさまで全ボタン一律に縮める =====
+      function fitActionBar() {
+        const bar = document.getElementById('card-action-bar');
+        if (!bar) return;
+        const btns = [...bar.querySelectorAll('button')].filter((b) => b.offsetParent !== null);
+        if (!btns.length) return;
+        let size = 14;
+        const apply = () => { for (const b of btns) b.style.fontSize = size + 'px'; };
+        const fits = () => btns.every((b) => {
+          const span = [...b.querySelectorAll('span')].find((sp) => getComputedStyle(sp).display !== 'none');
+          return !span || span.scrollWidth <= b.clientWidth - 6;
+        });
+        apply();
+        while (size > 7 && !fits()) { size -= 0.5; apply(); }
+      }
+      let fitActionBarTimer = null;
+      window.addEventListener('resize', () => {
+        clearTimeout(fitActionBarTimer);
+        fitActionBarTimer = setTimeout(fitActionBar, 80);
+      });
+      fitActionBar();
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitActionBar);
+
       // ===== 解説の読み上げの状態 (リセット処理からも止められるよう外側に置く) =====
       let ttsAudio = null;
       let ttsObjectUrl = null;
       function stopCardSpeech() {
         if (ttsAudio) { try { ttsAudio.pause(); } catch (_) { /* noop */ } ttsAudio = null; }
         if (ttsObjectUrl) { URL.revokeObjectURL(ttsObjectUrl); ttsObjectUrl = null; }
-        for (const id of ['btn-read-card', 'btn-modal-read']) {
-          const b = document.getElementById(id);
-          if (b) b.innerHTML = '<span>🔊 <ruby>解説<rt>かいせつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>く</span>';
-        }
+        const rb2 = document.getElementById('btn-read-card');
+        if (rb2) rb2.innerHTML = '<span class="lbl-full">🔊 <ruby>解説<rt>かいせつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>く</span><span class="lbl-short">🔊 <ruby>聞<rt>き</rt></ruby>く</span>';
+        const mb2 = document.getElementById('btn-modal-read');
+        if (mb2) mb2.innerHTML = '<span>🔊 <ruby>解説<rt>かいせつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>く</span>';
         // 展示レーンのカードにつけた読み上げボタンも元に戻す
         document.querySelectorAll('.sc-speak-btn').forEach((el) => { el.textContent = '🔊'; });
       }
@@ -3288,7 +3321,10 @@
         if (data && typeof data.tts === 'boolean') {
           state.ttsAvailable = !!data.tts;
           const rb = document.getElementById('btn-read-card');
-          if (rb) rb.classList.toggle('hidden', !data.tts);
+          if (rb && rb.classList.contains('hidden') === !!data.tts) {
+            rb.classList.toggle('hidden', !data.tts);
+            fitActionBar();
+          }
         }
         if (data && typeof data.wakeLock === 'boolean') {
           localStorage.setItem('booth-wakelock', data.wakeLock ? '1' : '0');
@@ -4173,10 +4209,12 @@
           const btn = document.getElementById('btn-remove-card');
           if (!btn.dataset.armed) {
             btn.dataset.armed = '1';
-            btn.innerHTML = '<span>⚠️ <ruby>本当<rt>ほんとう</rt></ruby>に<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す？もう<ruby>一度<rt>いちど</rt></ruby>タップ</span>';
+            btn.innerHTML = '<span class="lbl-full">⚠️ <ruby>本当<rt>ほんとう</rt></ruby>に？もう<ruby>一度<rt>いちど</rt></ruby></span><span class="lbl-short">⚠️ もう<ruby>一度<rt>いちど</rt></ruby>？</span>';
+            fitActionBar();
             setTimeout(() => {
               delete btn.dataset.armed;
-              btn.innerHTML = '<span>🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>';
+              btn.innerHTML = '<span class="lbl-full">🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span><span class="lbl-short">🗑️ <ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>';
+              fitActionBar();
             }, 3000);
             return;
           }
@@ -4197,7 +4235,7 @@
           } catch (err) {
             showToast(`取り消しに失敗しました: ${err.message}`, 'error');
             btn.disabled = false;
-            btn.innerHTML = '<span>🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>';
+            btn.innerHTML = '<span class="lbl-full">🗑️ <ruby>展示<rt>てんじ</rt></ruby>から<ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span><span class="lbl-short">🗑️ <ruby>取<rt>と</rt></ruby>り<ruby>消<rt>け</rt></ruby>す</span>';
           }
         });
 
