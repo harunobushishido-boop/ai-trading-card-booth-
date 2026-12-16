@@ -986,6 +986,7 @@
           <button type="button" data-tts-speaker="9" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">波音リツ</button>
           <button type="button" data-tts-speaker="10" style="min-width:30%" class="flex-1 px-2 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">雨晴はう</button>
         </div>
+        <button id="btn-tts-test" type="button" class="w-full mt-3 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-md transition active:scale-95">🔊 試しに聞く</button>
         <p class="text-[10px] text-slate-500 mt-1.5">選んだ方式が使えないときは、自動で次の方式に切り替わります（高速API→低速API→エンジン）。低速APIはキー不要ですが、読み上げ開始まで少し時間がかかります。</p>
       </section>
 
@@ -1790,6 +1791,8 @@
         if (mb2) mb2.innerHTML = '<span>🔊 <ruby>解説<rt>かいせつ</rt></ruby>を<ruby>聞<rt>き</rt></ruby>く</span>';
         // 展示レーンのカードにつけた読み上げボタンも元に戻す
         document.querySelectorAll('.sc-speak-btn').forEach((el) => { el.textContent = '🔊'; });
+        const tb = document.getElementById('btn-tts-test');
+        if (tb) tb.innerHTML = '🔊 試しに聞く';
       }
 
       // 解説の読み上げトグル (ブースのボタン・拡大モーダル共用)
@@ -4857,6 +4860,12 @@
             refreshAdminStatus();
           }));
           box.querySelectorAll('[data-alert-goto]').forEach((b) => b.addEventListener('click', () => switchConsoleTab(b.dataset.alertGoto)));
+        }
+        const ttsTestBtn = document.getElementById('btn-tts-test');
+        if (ttsTestBtn) {
+          ttsTestBtn.addEventListener('click', () => {
+            toggleCardSpeech('こんにちは、MCルミナです。読み上げのテストです。', ttsTestBtn);
+          });
         }
         window.__renderReceptionUI = renderReceptionUI;
         window.__renderConsoleAlerts = renderConsoleAlerts;
