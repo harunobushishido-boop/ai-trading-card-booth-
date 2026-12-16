@@ -4854,7 +4854,9 @@
           if (activeGen >= 3) {
             parts.push(`<div class="rounded-2xl px-4 py-3" style="border:2px solid #fb923c;background:rgba(67,20,7,0.92)"><span class="font-black text-sm" style="color:#ffedd5">🔥 混雑中：今 ${activeGen} 人が同時に生成しています</span></div>`);
           }
-          box.innerHTML = parts.join('');
+          if (box.__lastHtml === parts.join('')) return;
+          box.__lastHtml = parts.join('');
+          box.innerHTML = box.__lastHtml;
           box.querySelectorAll('[data-staff-clear]').forEach((b) => b.addEventListener('click', async () => {
             await fetch('/api/admin/staff-call-clear', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.staffClear }) }).catch(() => {});
             refreshAdminStatus();
@@ -6031,6 +6033,13 @@
           </div>`;
         }).join('');
       }
+      function setHtmlIfChanged(el, html) {
+        if (!el) return false;
+        if (el.__lastHtml === html) return false;
+        el.__lastHtml = html;
+        el.innerHTML = html;
+        return true;
+      }
       async function refreshAdminStatus() {
         const box = document.getElementById('console-status');
         const logBox = document.getElementById('console-log');
@@ -6050,7 +6059,7 @@
             }
             HubSync.cacheFullSettings(full);
           }
-          box.innerHTML = [
+          setHtmlIfChanged(box, [
             adminRow('Gemini（文章・おすすめ）', d.hasApiKey, d.hasApiKey ? `モデル候補: ${d.geminiTextModels.join(' → ')}` : 'GEMINI_API_KEY 未設定'),
             ...(d.cfAccounts || []).map((a) => adminRow(
               a.n === 1 ? 'Cloudflare（画像生成）' : `Cloudflare ${a.n}（画像生成）`,
@@ -6067,11 +6076,11 @@
             adminRow('画像プロバイダー', null, d.imageProvider),
             ...(d.ttsLastError ? [adminRow('音声エラー', false, ttsErrorLabel(d.ttsLastError))] : []),
             adminRow('現在のお知らせ', Boolean(d.announce && d.announce.text), d.announce && d.announce.text ? `「${d.announce.text}」（${Math.max(0, Math.round((Date.now() - d.announce.at) / 60000))}分前に送信）` : 'まだ送られていません'),
-          ].join('');
+          ].join(''));
           const syncBox = document.getElementById('console-sync');
           if (syncBox) {
             const sy = d.sync || {};
-            const ago = (t) => t ? `${Math.max(0, Math.round((Date.now() - t) / 1000))}秒前` : 'まだ同期していません';
+            const ago = (t) => { if (!t) return 'まだ同期していません'; const sec = Math.max(0, Math.round((Date.now() - t) / 1000)); return sec < 60 ? '1分以内' : `${Math.floor(sec / 60)}分前`; };
             const rows = [];
             if (sy.storageMode === 'device') {
               rows.push(adminRow('ハブの状態', true, `カード ${sy.hubCards}枚 ・ 削除記録 ${sy.tombstones}件 ・ 同期rev ${sy.hubRev}`));
@@ -6093,7 +6102,7 @@
             } else {
               rows.push(adminRow('保存方式', true, 'Filebase共有方式'));
             }
-            syncBox.innerHTML = rows.join('');
+            setHtmlIfChanged(syncBox, rows.join(''));
           }
           lastAdminData = d;
           renderMigrate(d);
@@ -6114,12 +6123,12 @@
             const upH = Math.floor((d.uptimeSec || 0) / 3600);
             const upM = Math.floor(((d.uptimeSec || 0) % 3600) / 60);
             const tile = (label, val, sub) => `<div class="rounded-2xl border border-cyan-500/25 bg-slate-950 px-3 py-2.5"><div class="text-[10px] font-bold text-slate-400">${label}</div><div class="text-xl font-black text-white leading-tight">${val}</div><div class="text-[10px] text-cyan-300 font-bold">${sub}</div></div>`;
-            kpiBox.innerHTML = [
+            setHtmlIfChanged(kpiBox, [
               tile('総生成数', d.stats.total, `今日 ${d.stats.today} 枚`),
               tile('お客さんのカード', d.stats.customer, `サンプル ${d.stats.samples} 枚`),
               tile('接続中の端末', (d.devices || []).length, '台が報告中'),
               tile('サーバー稼働時間', `${upH}時間${upM}分`, d.hasCloudflare && d.hasApiKey ? 'API接続 OK' : 'API未設定あり'),
-            ].join('');
+            ].join(''));
           }
           const usageBox = document.getElementById('api-usage');
           if (usageBox && d.stats && d.stats.byProvider) {
@@ -6140,13 +6149,13 @@
               const key = `cloudflare${n}`;
               if (cfConf[key]) cfExtraNotes += ` / Cloudflare ${n}： ${bp[key] || 0} 枚（${Math.min(100, Math.round((bp[key] || 0) / 230 * 100))}%）`;
             }
-            usageBox.innerHTML = `<p class="text-[11px] font-bold text-slate-300 mb-1.5">今日の画像生成（API別）</p>${rows}<p class="text-[10px] text-slate-500">Cloudflare無料枠の目安： 約230枚/日 に対して ${bp.cloudflare || 0} 枚（${cfPct}%）${cfExtraNotes} ・ 毎朝9時にリセット</p>`;
+            setHtmlIfChanged(usageBox, `<p class="text-[11px] font-bold text-slate-300 mb-1.5">今日の画像生成（API別）</p>${rows}<p class="text-[10px] text-slate-500">Cloudflare無料枠の目安： 約230枚/日 に対して ${bp.cloudflare || 0} 枚（${cfPct}%）${cfExtraNotes} ・ 毎朝9時にリセット</p>`);
           }
           const genWrap = document.getElementById('console-generating');
           const genList = document.getElementById('console-generating-list');
           if (genWrap && genList) {
             const jobs = d.generating || [];
-            genWrap.classList.remove('hidden'); if (jobs.length === 0) genList.innerHTML = '<p class="text-slate-500">今は生成中のカードはありません。</p>';
+            genWrap.classList.remove('hidden'); if (jobs.length === 0) setHtmlIfChanged(genList, '<p class="text-slate-500">今は生成中のカードはありません。</p>');
             const phaseLabel = (job) => {
               if (job.phase === 'text') return `📝 文章を作成中（${escapeHtml(job.textProvider || 'Gemini')}）`;
               if (job.phase === 'image') return `🖼️ 画像を生成中${job.providerName ? `（${escapeHtml(job.providerName)}）` : ''}`;
@@ -6155,11 +6164,21 @@
               return escapeHtml(job.phase || '');
             };
             const kindLabel = { card: 'カード生成', regen: '画像の再生成' };
-            genList.innerHTML = jobs.map((job) => {
-              const what = job.name || (job.answers && job.answers.role) || '';
-              const dev = job.deviceName ? `💻${escapeHtml(job.deviceName)}` : '💻名前なし端末';
-              return `<div class="flex items-center justify-between gap-2 flex-wrap bg-slate-950 border border-slate-700 rounded-xl px-3 py-2"><span class="font-bold text-slate-100">${dev}：${kindLabel[job.kind] || '生成'}${what ? `「${escapeHtml(what)}」` : ''}</span><span class="text-cyan-300 font-bold">${phaseLabel(job)}</span><span class="text-slate-400">${job.elapsedSec}秒</span></div>`;
-            }).join('');
+            {
+              const genSig = jobs.map((job) => [job.id, job.phase, job.name, job.deviceName, job.providerName, job.textProvider, job.errorCode].join(':')).join('|');
+              if (genList.__genSig !== genSig) {
+                genList.__genSig = genSig;
+                genList.__lastHtml = null;
+                genList.innerHTML = jobs.map((job) => {
+                  const what = job.name || (job.answers && job.answers.role) || '';
+                  const dev = job.deviceName ? `💻${escapeHtml(job.deviceName)}` : '💻名前なし端末';
+                  return `<div class="flex items-center justify-between gap-2 flex-wrap bg-slate-950 border border-slate-700 rounded-xl px-3 py-2"><span class="font-bold text-slate-100">${dev}：${kindLabel[job.kind] || '生成'}${what ? `「${escapeHtml(what)}」` : ''}</span><span class="text-cyan-300 font-bold">${phaseLabel(job)}</span><span class="text-slate-400"><span class="gen-elapsed">${job.elapsedSec}</span>秒</span></div>`;
+                }).join('');
+              } else {
+                const els = genList.querySelectorAll('.gen-elapsed');
+                jobs.forEach((job, i) => { if (els[i] && els[i].textContent !== String(job.elapsedSec)) els[i].textContent = String(job.elapsedSec); });
+              }
+            }
           }
           const manualWrap = document.getElementById('console-manual');
           const manualList = document.getElementById('console-manual-list');
@@ -6207,14 +6226,14 @@
             }
           }
           if (logBox) {
-            logBox.innerHTML = (d.log || []).map((e) => `<div><span class="text-slate-500">${escapeHtml(e.at.slice(5, 19).replace('T', ' '))}</span> <span class="text-cyan-300">${escapeHtml(e.kind)}</span> ${escapeHtml(e.detail)}</div>`).join('') || '<div>ログはまだありません</div>';
+            setHtmlIfChanged(logBox, (d.log || []).map((e) => `<div><span class="text-slate-500">${escapeHtml(e.at.slice(5, 19).replace('T', ' '))}</span> <span class="text-cyan-300">${escapeHtml(e.kind)}</span> ${escapeHtml(e.detail)}</div>`).join('') || '<div>ログはまだありません</div>');
           }
           const statsBox = document.getElementById('console-stats');
           if (statsBox && d.stats) {
             const st = d.stats;
             const cell = (label, val) => `<div class="bg-slate-950 border border-slate-700 rounded-xl px-2 py-2 text-center"><div class="text-base font-black text-white">${val}</div><div class="text-[10px] text-slate-400 font-bold">${label}</div></div>`;
             const rar = st.byRarity || {};
-            statsBox.innerHTML = `
+            setHtmlIfChanged(statsBox, `
               <div class="grid grid-cols-5 gap-1.5 mb-1.5" style="grid-template-columns:repeat(5,minmax(0,1fr))">
                 ${cell('総生成数', st.total)}${cell('今日', st.today)}${cell('お客さん', st.customer)}${cell('サンプル', st.samples)}${cell('画像の再生成', st.regen)}
               </div>
@@ -6222,20 +6241,20 @@
               ${(() => { const hours = st.byHour || []; const mx = Math.max(1, ...hours); return `<p class="text-[10px] font-bold text-slate-400 mt-2 mb-1">時間帯ごとの生成数（今日）</p><div class="flex items-end" style="height:3rem; gap:2px">${hours.map((v, i) => `<div class="flex-1 bg-cyan-400 rounded-sm" style="height:${Math.max(4, Math.round(v / mx * 100))}%" title="${i}時: ${v}枚"></div>`).join('')}</div><div class="flex justify-between text-[9px] text-slate-500 mt-0.5"><span>0時</span><span>6時</span><span>12時</span><span>18時</span><span>23時</span></div>`; })()}
               <p class="text-[10px] text-slate-500 mt-1">統計はサーバー再起動でリセットされます</p>
               ${d.serverMemory ? `<p class="text-[11px] text-slate-400 mt-1">サーバー： メモリ RSS ${d.serverMemory.rssMB}MB ／ ヒープ ${d.serverMemory.heapMB}MB${typeof d.serverCpuPct === 'number' ? ` ・ CPU 約${d.serverCpuPct}%` : ''}</p>` : ''}
-              ${typeof d.uptimeSec === 'number' ? `<p class="text-[11px] text-slate-400 mt-1">サーバー稼働時間： ${Math.floor(d.uptimeSec / 3600)}時間${Math.floor((d.uptimeSec % 3600) / 60)}分（再起動するとカード一覧・設定・統計は初期化されます）</p>` : ''}`;
+              ${typeof d.uptimeSec === 'number' ? `<p class="text-[11px] text-slate-400 mt-1">サーバー稼働時間： ${Math.floor(d.uptimeSec / 3600)}時間${Math.floor((d.uptimeSec % 3600) / 60)}分（再起動するとカード一覧・設定・統計は初期化されます）</p>` : ''}`);
           }
           const devBox = document.getElementById('console-devices');
           if (devBox) {
             const modeLabel = { booth: 'ブース', showcase: '展示', admin: '管理' };
             const list = d.devices || [];
-            devBox.innerHTML = list.length ? list.map((dev) => {
+            setHtmlIfChanged(devBox, list.length ? list.map((dev) => {
               const pct = (dev.usedMB != null && dev.limitMB) ? Math.min(100, Math.round(dev.usedMB / dev.limitMB * 100)) : null;
               const barColor = pct == null ? 'bg-slate-600' : pct >= 85 ? 'bg-rose-600' : pct >= 65 ? 'bg-amber-400' : 'bg-emerald-400';
               const title = dev.name ? escapeHtml(dev.name) : `${modeLabel[dev.mode] || 'ブース'}（${escapeHtml(dev.deviceId.slice(-4))}）`;
               return `<div class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2">
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-bold text-slate-100">${title} <span class="text-[10px] text-cyan-300 font-bold">${modeLabel[dev.mode] || ''}</span></span>
-                  <span class="text-[10px] text-slate-400">${dev.secondsAgo}秒前に確認</span>
+                  <span class="text-[10px] text-slate-400">${dev.secondsAgo < 15 ? '接続中' : `${Math.floor(dev.secondsAgo / 60)}分前に確認`}</span>
                 </div>
                 ${pct != null ? `<div class="h-2 rounded bg-slate-800 mt-1.5 overflow-hidden"><div class="${barColor} h-full" style="width:${pct}%"></div></div>
                 <p class="text-[10px] text-slate-400 mt-1">メモリ使用量 ${dev.usedMB}MB ／ 上限 ${dev.limitMB}MB（${pct}%）${dev.deviceMemoryGB ? ` ・ 端末メモリ約${dev.deviceMemoryGB}GB` : ''}</p>` : '<p class="text-[10px] text-slate-500 mt-1">メモリ情報なし（この端末のブラウザでは取得できません）</p>'}
@@ -6249,7 +6268,7 @@
                   <button type="button" data-dev-cmd="mode:admin" data-dev-id="${dev.deviceId}" class="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 transition active:scale-95">🛠 管理にする</button>
                 </div>
               </div>`;
-            }).join('') : '<p class="text-slate-500">まだ報告している端末がありません（各端末でページを開くと1秒ごとに報告されます）</p>';
+            }).join('') : '<p class="text-slate-500">まだ報告している端末がありません（各端末でページを開くと1秒ごとに報告されます）</p>');
           }
           // 再描画した管理画面にも、その場でふりがなを付け直す
           const consoleEl = document.getElementById('admin-console');
