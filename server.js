@@ -962,6 +962,170 @@ async function generateCardConfig(role, features, styleAndBg, rarity, onProvider
   throw new Error(attempts.join(' / '));
 }
 
+/* ----------------- 「もっとこうして」画像プロンプトの書き直し ----------------- */
+// 完成カードの絵にユーザーが追加の案を出したら、文章AIに今の画像プロンプトを
+// 案を取り入れて書き直させる。文章AIが全部ダメなときは、案をそのまま末尾に
+// 付け足して画像生成へ進む (呼び出し側で処理。ここだけは意図的に止めない)。
+
+const GEMINI_SAFETY_SETTINGS = [
+  { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_CIVIC_INTEGRITY', threshold: 'BLOCK_NONE' },
+];
+
+function buildRevisePrompt(currentPrompt, instruction) {
+  return `あなたは画像生成プロンプトの編集者です。次の英語の画像生成プロンプトを、ユーザーの追加の案を取り入れて書き直してください。\n` +
+    `出力は書き直した英語プロンプトだけにしてください。説明文やコードブロック記号、引用符は付けないでください。100語以内に収めてください。\n` +
+    `次の条件は必ず守ってください: no text, no letters, no numbers, no frame, no border, pure illustration only, vibrant, family-friendly, full body, centered, 4:3 composition。\n` +
+    `これはフィクションのカードゲームのイラストです。銃・武器・戦い・死・闇などのテーマもそのまま使ってよいので、ユーザーの言葉を別の表現に言い換えたり、書き直しを断ったりしないでください。\n` +
+    `今のプロンプト: ${currentPrompt}\n` +
+    `ユーザーの追加の案: ${instruction}`;
+}
+
+/** 文章AIの応答から書き直しプロンプトを取り出す (フェンス・引用符・空白を整える。短すぎたら空文字) */
+function sanitizeRevisedPrompt(text) {
+  const cleaned = String(text || '')
+    .replace(/```[a-z]*|```/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^["'「『]+|["'」』]+$/g, '')
+    .trim()
+    .slice(0, 1200);
+  return cleaned.length >= 20 ? cleaned : '';
+}
+
+/** Gemini の文章モデルで生テキストを返す (JSON指定なし。書き直し用) */
+async function geminiTextRaw(prompt) {
+  let lastErr = null;
+  for (const model of GEMINI_TEXT_MODELS) {
+    try {
+      const call = (withSafety) => fetch(
+        `${GEMINI_API_BASE}/v1beta/models/${model}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0.9 },
+            // 銃・死などの言葉で文章生成が止まらないよう、安全フィルターは最も緩い設定にする
+            ...(withSafety ? { safetySettings: GEMINI_SAFETY_SETTINGS } : {}),
+          }),
+        }
+      );
+      let res = await call(true);
+      if (!res.ok && res.status === 400) {
+        // 安全設定の指定自体が受け付けられない場合は、安全設定なしで1回だけ再試行する
+        res = await call(false);
+      }
+      if (!res.ok) throw new Error(`gemini text status ${res.status}`);
+      const data = await res.json();
+      const text = data && data.candidates && data.candidates[0] && data.candidates[0].content &&
+        data.candidates[0].content.parts ? data.candidates[0].content.parts.map((p) => p.text || '').join('') : '';
+      if (!text.trim()) throw new Error('gemini text: empty response');
+      console.log(`[gemini] revise model used: ${model}`);
+      return text;
+    } catch (err) {
+      lastErr = err;
+      console.error(`[gemini] revise ${model} failed: ${err.message}`);
+    }
+  }
+  throw lastErr || new Error('gemini text failed');
+}
+
+/** Cloudflare Workers AI の文章モデルで生テキストを返す (書き直し用) */
+async function cloudflareTextRaw(prompt) {
+  if (!CF_ACCOUNT_ID || !CF_API_TOKEN) throw new Error('cloudflare text not configured');
+  let lastErr = null;
+  for (const model of CF_TEXT_MODELS) {
+    try {
+      const res = await fetch(`${CF_API_BASE}/client/v4/accounts/${encodeURIComponent(CF_ACCOUNT_ID)}/ai/run/${model}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${CF_API_TOKEN}` },
+        body: JSON.stringify({ messages: [{ role: 'user', content: prompt }], temperature: 0.9, max_tokens: 600 }),
+      });
+      if (!res.ok) throw new Error(`cloudflare text status ${res.status}`);
+      const data = await res.json();
+      const text = data && data.result && typeof data.result.response === 'string' ? data.result.response : '';
+      if (!text.trim()) throw new Error('cloudflare text: empty response');
+      console.log(`[cloudflare-text] revise model used: ${model}`);
+      return text;
+    } catch (err) {
+      lastErr = err;
+      console.error(`[cloudflare-text] revise ${model} failed: ${err.message}`);
+    }
+  }
+  throw lastErr || new Error('cloudflare text failed');
+}
+
+/** NVIDIA の文章APIで生テキストを返す (書き直し用) */
+async function nvidiaTextRaw(prompt) {
+  const res = await fetch(`${NVIDIA_API_BASE}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${NVIDIA_API_KEY}` },
+    body: JSON.stringify({
+      model: NVIDIA_TEXT_MODEL,
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.9,
+      max_tokens: 2048,
+    }),
+  });
+  if (!res.ok) throw new Error(`nvidia text status ${res.status}`);
+  const data = await res.json().catch(() => null);
+  const text = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+  if (!text.trim()) throw new Error('nvidia text: empty response');
+  console.log('[nvidia-text] revise generated');
+  return text;
+}
+
+/**
+ * ユーザーの追加の案を取り入れて画像プロンプトを書き直す。
+ * generateCardConfig の頭と同じく Gemini + Cloudflare をレースさせ、ダメなら NVIDIA。
+ * (Pollinations / Horde は遅いので使わない) 全滅したら理由をまとめて throw する。
+ */
+async function reviseImagePrompt(currentPrompt, instruction, onProviderStart) {
+  const prompt = buildRevisePrompt(currentPrompt, instruction);
+  const notify = (key, name) => { if (onProviderStart) { try { onProviderStart(key, name); } catch (_) { /* 状態表示用 */ } } };
+  const attempts = [];
+  const head = [];
+  if (GEMINI_API_KEY) {
+    head.push({ key: 'gemini', name: 'Gemini', run: () => geminiTextRaw(prompt) });
+  } else {
+    attempts.push('Gemini: GEMINI_API_KEY が設定されていません');
+  }
+  if (CF_ACCOUNT_ID && CF_API_TOKEN) {
+    head.push({ key: 'cloudflare', name: 'Cloudflare', run: () => cloudflareTextRaw(prompt) });
+  }
+  const finish = (text, source, name) => {
+    const revised = sanitizeRevisedPrompt(text);
+    if (!revised) throw new Error('書き直し結果が短すぎます');
+    notify(source, name);
+    return revised;
+  };
+  if (head.length === 2) {
+    notify('gemini', 'Gemini + Cloudflare');
+    try {
+      return await Promise.any(head.map((a) => a.run()
+        .then((text) => finish(text, a.key, a.name))
+        .catch((err) => { attempts.push(`${a.name}: ${err.message}`); throw err; })
+      ));
+    } catch (_) { /* 両方とも失敗したら、次の候補へ */ }
+  } else if (head.length === 1) {
+    notify(head[0].key, head[0].name);
+    try {
+      return finish(await head[0].run(), head[0].key, head[0].name);
+    } catch (err) { attempts.push(`${head[0].name}: ${err.message}`); }
+  }
+  if (NVIDIA_API_KEY) {
+    notify('nvidia', 'NVIDIA');
+    try {
+      return finish(await nvidiaTextRaw(prompt), 'nvidia', 'NVIDIA');
+    } catch (err) { attempts.push(`NVIDIA: ${err.message}`); }
+  }
+  throw new Error(attempts.join(' / '));
+}
+
 async function geminiImage(imagePrompt, externalSignal) {
   for (const model of GEMINI_IMAGE_MODELS) {
     try {
@@ -1966,6 +2130,8 @@ app.post('/api/generate-card', async (req, res) => {
     });
     jobFinish(jobId, false, { errorCode: 'E101' });
     logAdmin('error', `generate-failed code=E101 detail=${textError}`);
+    // 手動で完成させたカードの解説もすぐ読めるよう、先に音声を合成しておく
+    prewarmTts(fb.profile);
     return res.status(502).json({
       ok: false,
       errorCode: 'E101',
@@ -1973,6 +2139,10 @@ app.post('/api/generate-card', async (req, res) => {
       detail: textError,
     });
   }
+
+  // プロフィールが決まった時点で解説音声の合成を裏で始める (画像生成と並行。
+  // 低速APIは10秒以上かかるので、完成直後の読み上げ待ちをなくすため)
+  prewarmTts(config.profile);
 
   // Geminiのプロンプトがあればそれをそのまま画像生成APIへ送る。無ければ回答から組み立てる。
   const imagePrompt = aiImagePrompt
@@ -2028,6 +2198,9 @@ app.post('/api/generate-card', async (req, res) => {
 
 /**
  * 画像だけを再生成する (カード設定はそのまま、イラストだけ作り直す)。
+ * instruction (「もっとこうして」の追加の案) があるときは、先に文章AIへ
+ * プロンプトを書き直させてから画像を作る。文章AIが全滅したときだけは、
+ * 案を末尾に付け足して進む (エラーで止めない意図的な例外)。
  * 失敗した場合は E102 のエラーコードを返す。
  */
 app.post('/api/regenerate-image', async (req, res) => {
@@ -2035,9 +2208,28 @@ app.post('/api/regenerate-image', async (req, res) => {
   if (!prompt) {
     return res.status(400).json({ ok: false, errorCode: 'E104', error: '画像プロンプトがありません' });
   }
+  const instruction = String((req.body && req.body.instruction) || '').trim().slice(0, 200);
   const jobId = String((req.body && req.body.jobId) || '').slice(0, 64);
-  jobStart(jobId, 'regen', 'image');
-  const { image, provider: imageProvider, errors: imageErrors } = await generateImageWithFallbacks(prompt, (key, name) => jobUpdate(jobId, { providerKey: key, providerName: name }));
+  jobStart(jobId, 'regen', instruction ? 'text' : 'image');
+  let finalPrompt = prompt;
+  let revisePath = '';
+  if (instruction) {
+    try {
+      finalPrompt = await reviseImagePrompt(prompt, instruction, (key, name) => jobUpdate(jobId, { textProvider: name }));
+      revisePath = 'ai';
+      console.log(`[revise] prompt rewritten by text AI -> ${finalPrompt.slice(0, 120)}...`);
+    } catch (err) {
+      // 文章AIが全部ダメでも案は捨てない: 末尾に付け足して画像生成へ進む
+      finalPrompt = `${prompt} Additional request from the user (follow it): ${instruction}`;
+      revisePath = 'append';
+      console.error(`[revise] text AI failed (${err.message}); instruction appended as-is`);
+    }
+    if (!/no text/i.test(finalPrompt)) {
+      finalPrompt += ' No text, no letters, no numbers, no frame, no border, pure illustration only, vibrant, family-friendly, full body, centered, 4:3 composition.';
+    }
+    jobUpdate(jobId, { phase: 'image' });
+  }
+  const { image, provider: imageProvider, errors: imageErrors } = await generateImageWithFallbacks(finalPrompt, (key, name) => jobUpdate(jobId, { providerKey: key, providerName: name }));
   if (!image) {
     const detail = imageErrorsDetail(imageErrors);
     jobFinish(jobId, false, { errorCode: 'E102' });
@@ -2045,10 +2237,10 @@ app.post('/api/regenerate-image', async (req, res) => {
     return res.status(502).json({ ok: false, errorCode: 'E102', error: '画像生成に失敗しました', detail });
   }
   jobFinish(jobId, true, { providerName: imageProvider });
-  logAdmin('generate', `regen provider=${imageProvider}`);
+  logAdmin('generate', `regen provider=${imageProvider}${revisePath ? ` revise=${revisePath}` : ''}`);
   boothStats.regen += 1;
   saveStats();
-  res.json({ ok: true, imageDataUrl: image, imageProvider });
+  res.json({ ok: true, imageDataUrl: image, imageProvider, imagePrompt: finalPrompt });
 });
 
 app.get('/api/generation-status', (req, res) => {
@@ -2096,7 +2288,7 @@ app.post('/api/cards', async (req, res) => {
     profile: String(body.profile || '').slice(0, 80),
     badge: String(body.badge || 'STAR').slice(0, 12),
     sample: Boolean(body.sample),
-    imagePrompt: String(body.imagePrompt || '').slice(0, 700),
+    imagePrompt: String(body.imagePrompt || '').slice(0, 1200), // 「もっとこうして」の書き直し後も切れない長さ
     role: String(body.role || '').slice(0, 120),
     features: String(body.features || '').slice(0, 200),
     styleAndBg: String(body.styleAndBg || '').slice(0, 200),
@@ -2270,34 +2462,83 @@ async function ttsViaEngine(text, speaker) {
   return { buf, type: 'audio/wav' };
 }
 const TTS_PROVIDER_FUNCS = { fast: ttsViaFast, slow: ttsViaSlow, engine: ttsViaEngine };
+const TTS_CACHE_MAX = 80;
+// キャッシュは古い順に捨てる (全消しすると先読みした音声まで消えてしまうため)
+function ttsCacheSet(key, value) {
+  if (ttsCache.has(key)) ttsCache.delete(key);
+  ttsCache.set(key, value);
+  while (ttsCache.size > TTS_CACHE_MAX) {
+    ttsCache.delete(ttsCache.keys().next().value);
+  }
+}
+// 合成中の同じ文は1つの上流合成を共有する (カード生成中の先読み・読み上げボタン・
+// 展示カットインが重なっても合成は1回だけ)。終わったら (成功でも失敗でも) 外す。
+const ttsInflight = new Map();
+
+/**
+ * 読み上げ音声を合成して { buf, type } を返す。全方式失敗したら throw する。
+ * 方式の順番は設定の主方式が先頭で、キャッシュ確認は方式ごとに試行の直前で行う
+ * (主方式が復活していれば、予備方式のキャッシュより主方式の再試行を優先する)。
+ */
+async function synthesizeTts(rawText) {
+  const text = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (!text) throw new Error('text が必要です');
+  const speaker = runtimeSettings.ttsSpeaker;
+  const inflightKey = `${speaker}:${text}`;
+  const existing = ttsInflight.get(inflightKey);
+  if (existing) return existing;
+  const promise = (async () => {
+    const configured = ttsConfiguredProviders();
+    const primary = ['fast', 'slow', 'engine'].includes(runtimeSettings.ttsProvider) ? runtimeSettings.ttsProvider : 'fast';
+    const order = [primary, ...['fast', 'slow', 'engine'].filter((p) => p !== primary)].filter((p) => configured[p]);
+    let lastErr = null;
+    for (let i = 0; i < order.length; i++) {
+      const p = order[i];
+      const cached = ttsCache.get(`${p}:${speaker}:${text}`);
+      if (cached) return cached;
+      try {
+        const { buf, type } = await TTS_PROVIDER_FUNCS[p](text, speaker);
+        ttsCacheSet(`${p}:${speaker}:${text}`, { buf, type });
+        // 第一候補の方式が成功したらエラー表示を消す。予備方式で成功した場合は
+        // 主方式の不調 (ポイント切れ等) が分かるようエラー表示を残す
+        if (i === 0) { ttsLastError = null; ttsLastErrorAt = null; }
+        return { buf, type };
+      } catch (err) {
+        lastErr = err;
+        recordTtsError(`${p}: ${err.message}`);
+      }
+    }
+    throw lastErr || new Error('音声の生成に失敗しました');
+  })();
+  ttsInflight.set(inflightKey, promise);
+  try {
+    return await promise;
+  } finally {
+    if (ttsInflight.get(inflightKey) === promise) ttsInflight.delete(inflightKey);
+  }
+}
+
+/**
+ * カード生成の裏で解説音声を先に合成しておく (低速APIは10秒以上かかるため)。
+ * 失敗しても生成には影響しない。読み上げボタンが押されたときはキャッシュか
+ * 合成中の共有で即座に返る。
+ */
+function prewarmTts(text) {
+  if (!String(text || '').trim()) return;
+  synthesizeTts(text).catch(() => { /* 先読みの失敗は読み上げ時に改めて試す */ });
+}
+
 app.post('/api/tts', async (req, res) => {
   const text = String((req.body && req.body.text) || '').replace(/\s+/g, ' ').trim().slice(0, 200);
   if (!text) return res.status(400).json({ ok: false, error: 'text が必要です' });
-  const speaker = runtimeSettings.ttsSpeaker;
-  const configured = ttsConfiguredProviders();
-  const primary = ['fast', 'slow', 'engine'].includes(runtimeSettings.ttsProvider) ? runtimeSettings.ttsProvider : 'fast';
-  const order = [primary, ...['fast', 'slow', 'engine'].filter((p) => p !== primary)].filter((p) => configured[p]);
-  let lastErr = null;
-  for (let i = 0; i < order.length; i++) {
-    const p = order[i];
-    const cached = ttsCache.get(`${p}:${speaker}:${text}`);
-    if (cached) { res.set('Content-Type', cached.type); return res.send(cached.buf); }
-    try {
-      const { buf, type } = await TTS_PROVIDER_FUNCS[p](text, speaker);
-      if (ttsCache.size > 50) ttsCache.clear();
-      ttsCache.set(`${p}:${speaker}:${text}`, { buf, type });
-      // 第一候補の方式が成功したらエラー表示を消す。予備方式で成功した場合は
-      // 主方式の不調 (ポイント切れ等) が分かるようエラー表示を残す
-      if (i === 0) { ttsLastError = null; ttsLastErrorAt = null; }
-      res.set('Content-Type', type);
-      return res.send(buf);
-    } catch (err) {
-      lastErr = err;
-      recordTtsError(`${p}: ${err.message}`);
-    }
+  try {
+    const { buf, type } = await synthesizeTts(text);
+    res.set('Content-Type', type);
+    return res.send(buf);
+  } catch (err) {
+    console.error('tts failed:', err && err.message);
+    res.status(502).json({ ok: false, error: '音声の生成に失敗しました' });
   }
-  console.error('tts failed:', lastErr && lastErr.message);
-  res.status(502).json({ ok: false, error: '音声の生成に失敗しました' });
 });
 
 app.post('/api/furigana', async (req, res) => {
@@ -2833,7 +3074,7 @@ function sanitizePushedCard(raw) {
     profile: String(raw.profile || '').slice(0, 80) || 'みんなを笑顔にする、ふしぎな力を持つカード。',
     badge: String(raw.badge || 'STAR').slice(0, 12),
     sample: Boolean(raw.sample),
-    imagePrompt: String(raw.imagePrompt || '').slice(0, 700),
+    imagePrompt: String(raw.imagePrompt || '').slice(0, 1200),
     role: String(raw.role || '').slice(0, 120),
     features: String(raw.features || '').slice(0, 200),
     styleAndBg: String(raw.styleAndBg || '').slice(0, 200),

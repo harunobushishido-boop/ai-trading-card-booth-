@@ -496,9 +496,9 @@
             <span>🔍 <ruby>大<rt>おお</rt></ruby>きく<ruby>表示<rt>ひょうじ</rt></ruby></span>
           </button>
 
-          <button id="btn-regen-image" type="button" disabled
-            class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-violet-500/25 transition active:scale-95 flex items-center gap-1.5">
-            <span>🖼️ <ruby>画像<rt>がぞう</rt></ruby>を<ruby>再生成<rt>さいせいせい</rt></ruby></span>
+          <button id="btn-revise-image" type="button" disabled
+            class="px-3.5 py-2 md:px-4 md:py-2.5 rounded-xl font-bold text-xs md:text-sm bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 disabled:opacity-40 disabled:pointer-events-none text-white shadow-lg shadow-cyan-500/25 transition active:scale-95 flex items-center gap-1.5">
+            <span>✏️ もっとこうして</span>
           </button>
 
           <button id="btn-read-card" type="button" disabled
@@ -707,6 +707,29 @@
       <div class="flex gap-2 mt-3">
         <button id="btn-admin-password-cancel" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 transition active:scale-95">やめる</button>
         <button id="btn-admin-password-ok" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-fuchsia-600 text-white shadow-md transition active:scale-95">開く</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 「もっとこうして」モーダル: 完成カードの絵に追加の案を出して作り直す (案なしの作り直しもここから) -->
+  <div id="revise-modal" class="hidden fixed inset-0 items-center justify-center bg-slate-950/85 p-4" style="z-index: 60">
+    <div class="bg-slate-900 border border-slate-600 rounded-2xl p-6 w-full max-w-md shadow-2xl">
+      <p class="font-display font-black text-lg text-white mb-1">✏️ どんなふうにしたい？</p>
+      <p class="text-[11px] text-slate-400 mb-3"><ruby>絵<rt>え</rt></ruby>をどんなふうに<ruby>変<rt>か</rt></ruby>えたいか<ruby>書<rt>か</rt></ruby>いてね。AIが<ruby>案<rt>あん</rt></ruby>を<ruby>取<rt>と</rt></ruby>り<ruby>入<rt>い</rt></ruby>れて<ruby>作<rt>つく</rt></ruby>り<ruby>直<rt>なお</rt></ruby>すよ。</p>
+      <textarea id="revise-input" rows="3" maxlength="200" placeholder="れい：はいけいを うみにして、もっと かっこよく" class="w-full rounded-lg border border-slate-600 bg-slate-950 px-3 py-3 text-white text-sm mb-3" style="resize: none"></textarea>
+      <div class="flex flex-wrap gap-1.5 mb-3">
+        <button type="button" data-revise-chip="もっとかっこよく" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 hover:bg-cyan-950 text-cyan-200 border border-cyan-500/35 hover:border-cyan-400 transition active:scale-95">もっとかっこよく</button>
+        <button type="button" data-revise-chip="背景を変えて" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 hover:bg-cyan-950 text-cyan-200 border border-cyan-500/35 hover:border-cyan-400 transition active:scale-95"><ruby>背景<rt>はいけい</rt></ruby>を<ruby>変<rt>か</rt></ruby>えて</button>
+        <button type="button" data-revise-chip="色を変えて" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 hover:bg-cyan-950 text-cyan-200 border border-cyan-500/35 hover:border-cyan-400 transition active:scale-95"><ruby>色<rt>いろ</rt></ruby>を<ruby>変<rt>か</rt></ruby>えて</button>
+        <button type="button" data-revise-chip="笑顔にして" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 hover:bg-cyan-950 text-cyan-200 border border-cyan-500/35 hover:border-cyan-400 transition active:scale-95"><ruby>笑顔<rt>えがお</rt></ruby>にして</button>
+        <button type="button" data-revise-chip="強そうにして" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 hover:bg-cyan-950 text-cyan-200 border border-cyan-500/35 hover:border-cyan-400 transition active:scale-95"><ruby>強<rt>つよ</rt></ruby>そうにして</button>
+        <button type="button" data-revise-chip="かわいくして" class="px-2.5 py-1 rounded-full text-xs font-medium bg-slate-800 hover:bg-cyan-950 text-cyan-200 border border-cyan-500/35 hover:border-cyan-400 transition active:scale-95">かわいくして</button>
+      </div>
+      <button id="btn-revise-submit" type="button" class="w-full py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-md transition active:scale-95 mt-3">この<ruby>案<rt>あん</rt></ruby>で<ruby>作<rt>つく</rt></ruby>り<ruby>直<rt>なお</rt></ruby>す</button>
+      <div class="flex gap-2 mt-2">
+        <button id="btn-revise-voice" type="button" title="音声入力" class="hidden px-3 py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 transition active:scale-95">🎤</button>
+        <button id="btn-revise-plain" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white shadow-md transition active:scale-95">そのまま<ruby>作<rt>つく</rt></ruby>り<ruby>直<rt>なお</rt></ruby>す</button>
+        <button id="btn-revise-cancel" type="button" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 transition active:scale-95">やめる</button>
       </div>
     </div>
   </div>
@@ -2656,7 +2679,7 @@
 
         document.getElementById('btn-zoom-photo').disabled = true;
         document.getElementById('btn-remove-card').disabled = true;
-        document.getElementById('btn-regen-image').disabled = true;
+        document.getElementById('btn-revise-image').disabled = true;
         document.getElementById('btn-read-card').disabled = true;
         stopCardSpeech();
 
@@ -2938,7 +2961,7 @@
         document.getElementById('stage-completed').classList.remove('hidden');
         document.getElementById('btn-zoom-photo').disabled = false;
         document.getElementById('btn-remove-card').disabled = false;
-        document.getElementById('btn-regen-image').disabled = false;
+        document.getElementById('btn-revise-image').disabled = false;
         document.getElementById('btn-read-card').disabled = false;
 
         playSound('fanfare', cardObj.rarity);
@@ -3961,7 +3984,6 @@
         });
 
         // 大きく表示ボタン
-        // 画像を再生成ボタン: カード設定はそのまま、イラストだけ作り直す
         // ===== 解説の読み上げ (VOICEVOX: 春日部つむぎ) =====
         const readCardBtn = document.getElementById('btn-read-card');
         if (readCardBtn) readCardBtn.addEventListener('click', () => {
@@ -3969,47 +3991,174 @@
           toggleCardSpeech(card ? String(card.profile || '').trim() : '', readCardBtn);
         });
 
-        document.getElementById('btn-regen-image').addEventListener('click', async () => {
-          const card = state.currentCard;
-          if (!card) return;
-          const btn = document.getElementById('btn-regen-image');
-          const originalLabel = btn.innerHTML;
-          btn.disabled = true;
-          btn.innerHTML = '<span>⏳ 画像を生成中…</span>';
-          playSound('forge');
-          try {
-            const prompt = card.imagePrompt
-              || `Trading card character illustration, no text, no letters, no numbers, no frame, no border, pure illustration only. Character: ${card.role || card.name}. Features: ${card.features || ''}. Style and background: ${card.styleAndBg || ''}. Vibrant, cheerful, family-friendly, full body, centered, 4:3 composition.`;
-            const res = await fetch('/api/regenerate-image', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ prompt, jobId: `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
+
+        // 「もっとこうして」ボタン: 追加の案を出してイラストを作り直す (案なしの作り直しもモーダルから)
+        (function setupReviseImage() {
+          const modal = document.getElementById('revise-modal');
+          const input = document.getElementById('revise-input');
+          const submitBtn = document.getElementById('btn-revise-submit');
+          const plainBtn = document.getElementById('btn-revise-plain');
+          const cancelBtn = document.getElementById('btn-revise-cancel');
+          const voiceBtn = document.getElementById('btn-revise-voice');
+          if (!modal || !input || !submitBtn || !plainBtn || !cancelBtn) return;
+          let submitting = false;
+          const submitLabel = submitBtn.innerHTML;
+          const plainLabel = plainBtn.innerHTML;
+
+          function openReviseModal() {
+            if (!state.currentCard || submitting) return;
+            playSound('pop');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            setTimeout(() => input.focus(), 60);
+          }
+          function closeReviseModal() {
+            if (submitting) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+          }
+          document.getElementById('btn-revise-image').addEventListener('click', openReviseModal);
+          cancelBtn.addEventListener('click', () => { playSound('pop'); closeReviseModal(); });
+          modal.addEventListener('click', (e) => { if (e.target === modal) closeReviseModal(); });
+          document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && !modal.classList.contains('hidden')) closeReviseModal();
+          });
+
+          // 例チップ: タップで入力欄に付け足す
+          modal.querySelectorAll('[data-revise-chip]').forEach((chip) => {
+            chip.addEventListener('click', () => {
+              if (submitting) return;
+              playSound('pop');
+              const text = chip.dataset.reviseChip || '';
+              const cur = input.value.trim();
+              input.value = (cur ? `${cur.replace(/、+$/, '')}、${text}` : text).slice(0, 200);
+              input.focus();
             });
-            const data = await res.json().catch(() => null);
-            if (!res.ok || !data || !data.ok || !data.imageDataUrl) {
-              const code = (data && data.errorCode) || 'E102';
-              showToast(`画像の再生成に失敗しました（${code}${ERROR_SHORT_LABEL[code] ? '：' + ERROR_SHORT_LABEL[code] : ''}）${data && data.detail ? ': ' + data.detail : ''}`, 'error');
+          });
+
+          // 音声入力: 認識した文字は入力欄に入れるだけ (自動送信しない)
+          const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+          if (SR && voiceBtn) {
+            voiceBtn.classList.remove('hidden');
+            let recognition = null;
+            let listening = false;
+            let baseText = '';
+            const stopUI = () => {
+              listening = false;
+              voiceBtn.textContent = '🎤';
+              voiceBtn.classList.remove('bg-red-600', 'animate-pulse');
+              voiceBtn.classList.add('bg-slate-800');
+            };
+            voiceBtn.addEventListener('click', () => {
+              if (submitting) return;
+              if (listening) { if (recognition) recognition.stop(); return; }
+              recognition = new SR();
+              recognition.lang = 'ja-JP';
+              recognition.interimResults = true;
+              recognition.continuous = false;
+              recognition.onresult = (event) => {
+                let transcript = '';
+                for (const result of event.results) transcript += result[0].transcript;
+                const base = baseText.trim();
+                input.value = (base ? `${base}、${transcript}` : transcript).slice(0, 200);
+              };
+              recognition.onend = stopUI;
+              recognition.onerror = (event) => {
+                stopUI();
+                if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+                  showToast('マイクの使用が許可されていません。ブラウザの設定でマイクを許可してください', 'error');
+                } else if (event.error === 'no-speech') {
+                  showToast('声が聞き取れませんでした。もう一度お試しください', 'error');
+                }
+              };
+              baseText = input.value;
+              try {
+                recognition.start();
+                listening = true;
+                voiceBtn.textContent = '⏹️';
+                voiceBtn.classList.remove('bg-slate-800');
+                voiceBtn.classList.add('bg-red-600', 'animate-pulse');
+              } catch (err) { stopUI(); }
+            });
+          }
+
+          // instruction が空文字なら案なしの作り直し (従来の再生成と同じ)
+          async function submitRevise(instruction, clickedBtn) {
+            const card = state.currentCard;
+            if (!card || submitting) return;
+            submitting = true;
+            // 作り直し中は下部ボタンを全部止める (セッション切替で絵が混ざらないように)
+            const barButtons = [...document.querySelectorAll('#card-action-bar button')];
+            const barStates = barButtons.map((b) => b.disabled);
+            barButtons.forEach((b) => { b.disabled = true; });
+            const chips = [...modal.querySelectorAll('[data-revise-chip]')];
+            chips.forEach((c) => { c.disabled = true; });
+            input.disabled = true;
+            cancelBtn.disabled = true;
+            if (voiceBtn) voiceBtn.disabled = true;
+            submitBtn.disabled = true;
+            plainBtn.disabled = true;
+            clickedBtn.innerHTML = '<span>⏳ 作り直し中…</span>';
+            playSound('forge');
+            try {
+              const prompt = card.imagePrompt
+                || `Trading card character illustration, no text, no letters, no numbers, no frame, no border, pure illustration only. Character: ${card.role || card.name}. Features: ${card.features || ''}. Style and background: ${card.styleAndBg || ''}. Vibrant, cheerful, family-friendly, full body, centered, 4:3 composition.`;
+              const payload = { prompt, jobId: `job-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+              if (instruction) payload.instruction = instruction;
+              const res = await fetch('/api/regenerate-image', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+              });
+              const data = await res.json().catch(() => null);
+              if (!res.ok || !data || !data.ok || !data.imageDataUrl) {
+                const code = (data && data.errorCode) || 'E102';
+                showToast(`画像の作り直しに失敗しました（${code}${ERROR_SHORT_LABEL[code] ? '：' + ERROR_SHORT_LABEL[code] : ''}）${data && data.detail ? ': ' + data.detail : ''}`, 'error');
+                return;
+              }
+              card.imageDataUrl = data.imageDataUrl;
+              // 次の案も最新の絵を土台にできるよう、書き直し後のプロンプトを保持する
+              if (data.imagePrompt) card.imagePrompt = data.imagePrompt;
+              // 絵が変わったので、古い完成画像 (合成済みPNG/WebP) は破棄して描き直し、保存し直す
+              delete card.compositeDataUrl;
+              card.storageSaved = false;
+              const mainCanvas = document.getElementById('main-card-canvas');
+              const stillCurrent = state.currentCard === card;
+              if (stillCurrent) await renderCardToCanvas(mainCanvas, card);
+              // サーバー側のカードも同じidで更新し、展示モニターにも新しい絵を反映する
+              await saveCardToSharedStore(card);
+              saveCardPngToStorage(card, stillCurrent ? mainCanvas : undefined);
+              if (instruction) input.value = '';
+              playSound('pop');
+              showToast(instruction ? '案を取り入れて作り直しました！' : 'イラストを作り直しました！', 'success');
+            } catch (err) {
+              showToast(`画像の作り直しに失敗しました（E103）: ${err.message}`, 'error');
+            } finally {
+              submitting = false;
+              barButtons.forEach((b, i) => { b.disabled = barStates[i]; });
+              chips.forEach((c) => { c.disabled = false; });
+              input.disabled = false;
+              cancelBtn.disabled = false;
+              if (voiceBtn) voiceBtn.disabled = false;
+              submitBtn.disabled = false;
+              submitBtn.innerHTML = submitLabel;
+              plainBtn.disabled = false;
+              plainBtn.innerHTML = plainLabel;
+              closeReviseModal();
+            }
+          }
+
+          submitBtn.addEventListener('click', () => {
+            const instruction = input.value.trim().slice(0, 200);
+            if (!instruction) {
+              showToast('どんなふうにしたいか書いてね', 'warning');
+              input.focus();
               return;
             }
-            card.imageDataUrl = data.imageDataUrl;
-            // 絵が変わったので、古い完成画像 (合成済みPNG/WebP) は破棄して描き直し、保存し直す。
-            // (合成画像が残っていると描画がそちらを優先してしまい、新しい絵が画面に出ない)
-            delete card.compositeDataUrl;
-            card.storageSaved = false;
-            const mainCanvas = document.getElementById('main-card-canvas');
-            await renderCardToCanvas(mainCanvas, card);
-            // サーバー側のカードも同じidで更新し、展示モニターとFilebaseにも新しい絵を反映する
-            await saveCardToSharedStore(card);
-            saveCardPngToStorage(card, mainCanvas);
-            playSound('pop');
-            showToast('イラストを作り直しました！', 'success');
-          } catch (err) {
-            showToast(`画像の再生成に失敗しました（E103）: ${err.message}`, 'error');
-          } finally {
-            btn.disabled = false;
-            btn.innerHTML = originalLabel;
-          }
-        });
+            submitRevise(instruction, submitBtn);
+          });
+          plainBtn.addEventListener('click', () => submitRevise('', plainBtn));
+        })();
 
         document.getElementById('btn-zoom-photo').addEventListener('click', () => {
           playSound('pop');
